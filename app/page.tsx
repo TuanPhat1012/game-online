@@ -1,6 +1,7 @@
 "use client";
 import { playShotSound } from "@/utils/sound";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   BoardCell,
   Coordinate,
@@ -363,6 +364,12 @@ export default function Home() {
         >
           {statusMessage}
         </p>
+        <Link
+          href="/online"
+          className="inline-block mt-2 text-xs text-sky-400 hover:text-sky-300 underline"
+        >
+          Chơi Online với bạn bè →
+        </Link>
       </div>
 
       {/* GIAI ĐOẠN 1: XẾP TÀU */}
