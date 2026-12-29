@@ -49,24 +49,25 @@ export function ShipSprite({
 
   // NẾU CÓ ẢNH VÀ TẢI THÀNH CÔNG: Hiển thị ảnh tàu PNG
   if (!imgError) {
+    const isVertical = orientation === "vertical";
+
     return (
-      <div
-        className="w-full h-full flex items-center justify-center pointer-events-none"
-        style={{
-          transform: transformStyle,
-          transformOrigin: "center center",
-          transition: "transform 0.15s ease",
-        }}
-      >
+      <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={imageSrc}
           alt={`Ship ${size}`}
           onError={() => setImgError(true)}
-          className="max-w-full max-h-full object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
+          className="max-w-none object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
           style={{
+            // Khi dọc: tráo width <-> height của ảnh gốc nằm ngang rồi xoay 90deg cho khít khung
+            width: isVertical ? `${size * 100}%` : "100%",
+            height: isVertical ? `${100 / size}%` : "100%",
+            transform: isVertical ? "rotate(90deg)" : "none",
+            transformOrigin: "center center",
             opacity: isPreview ? 0.75 : 1,
             filter: filterStyle,
+            transition: "transform 0.15s ease",
           }}
         />
       </div>

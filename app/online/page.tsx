@@ -376,7 +376,7 @@ export default function OnlinePage() {
               cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
               content = "•";
             } else if (cell.state === "ship" && !isEnemy) {
-              cellClass = "bg-slate-400 border-slate-300";
+              cellClass = "bg-slate-700/60 border-slate-500/70";
             } else if (inPreview) {
               cellClass = isPreviewValid
                 ? "bg-emerald-500/60 border-emerald-400"

@@ -325,10 +325,18 @@ export default function Home() {
             } else if (cell.state === "miss") {
               cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
               content = "•";
+            } else if (
+              cell.state === "ship" &&
+              (!isEnemy || phase === "gameover")
+            ) {
+              cellClass = "bg-slate-700/60 border-slate-500/70";
             } else if (inPreview) {
               cellClass = isPreviewValid
                 ? "bg-emerald-500/60 border-emerald-400"
                 : "bg-rose-500/60 border-rose-400";
+            } else if (isEnemy && phase === "playing" && turn === "player") {
+              cellClass +=
+                " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
             } else if (isEnemy && phase === "playing" && turn === "player") {
               cellClass +=
                 " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
