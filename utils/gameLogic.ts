@@ -121,6 +121,17 @@ export function fireShot(
   result: "hit" | "miss" | "sunk" | "invalid";
   sunkShipName?: string;
 } {
+  if (
+    !Number.isInteger(row) ||
+    !Number.isInteger(col) ||
+    row < 0 ||
+    row >= board.length ||
+    col < 0 ||
+    col >= (board[row]?.length ?? 0)
+  ) {
+    return { newBoard: board, newShips: ships, result: "invalid" };
+  }
+
   const cell = board[row][col];
   if (cell.state === "hit" || cell.state === "miss" || cell.state === "sunk") {
     return { newBoard: board, newShips: ships, result: "invalid" };

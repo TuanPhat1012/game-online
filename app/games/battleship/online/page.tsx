@@ -47,6 +47,19 @@ const markRoomClosed = (code: string) => {
   }
 };
 
+const unmarkRoomClosed = (code: string) => {
+  if (!code || typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      CLOSED_ROOMS_KEY,
+      JSON.stringify(getClosedRooms().filter((room) => room !== code)),
+    );
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+};
+
+const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 type OnlinePhase = "lobby" | "setup" | "playing" | "gameover";
 
@@ -87,11 +100,27 @@ export default function OnlinePage() {
   const roomCodeRef = useRef(roomCode);
   const forfeitHandledRef = useRef(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readyRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const processedShotResultsRef = useRef(new Set<string>());
+  const sunkEnemyShipIdsRef = useRef(new Set<string>());
 
   useEffect(() => {
     phaseRef.current = phase;
     roomCodeRef.current = roomCode;
   }, [phase, roomCode]);
+
+  useEffect(() => {
+    if (phase === "playing" && readyRetryTimerRef.current) {
+      clearTimeout(readyRetryTimerRef.current);
+      readyRetryTimerRef.current = null;
+    }
+    return () => {
+      if (readyRetryTimerRef.current) {
+        clearTimeout(readyRetryTimerRef.current);
+        readyRetryTimerRef.current = null;
+      }
+    };
+  }, [phase]);
 
   // Luôn reset sạch về lobby khi mới mở trang Online
   useEffect(() => {
@@ -131,14 +160,14 @@ export default function OnlinePage() {
     myShipsRef.current = myShips;
   }, [myBoard, myShips]);
 
-  // 👇 DÁN NGAY TẠI ĐÂY
   const myReadyRef = useRef(myReady);
   const isHostRef = useRef(isHost);
+  const isMyTurnRef = useRef(isMyTurn);
   useEffect(() => {
     myReadyRef.current = myReady;
     isHostRef.current = isHost;
-  }, [myReady, isHost]);
-  // 👆 KẾT THÚC ĐOẠN DÁN
+    isMyTurnRef.current = isMyTurn;
+  }, [myReady, isHost, isMyTurn]);
 
   const sendShotResultRef = useRef<
     | ((
@@ -147,12 +176,16 @@ export default function OnlinePage() {
         result: "hit" | "miss" | "sunk",
         sunkShipName?: string,
         isGameOver?: boolean,
+        sunkShip?: PlacedShip,
       ) => void)
     | null
   >(null);
+  const sendReadyRef = useRef<(() => void) | null>(null);
 
   // Callback khi đối thủ bắn trúng bàn cờ mình
   const handleReceiveShot = useCallback((row: number, col: number) => {
+    if (phaseRef.current !== "playing") return;
+
     const { newBoard, newShips, result, sunkShipName } = fireShot(
       myBoardRef.current,
       myShipsRef.current,
@@ -161,14 +194,36 @@ export default function OnlinePage() {
     );
     if (result === "invalid") return;
 
+    myBoardRef.current = newBoard;
+    myShipsRef.current = newShips;
     playShotSound(result);
     setMyBoard(newBoard);
     setMyShips(newShips);
 
     const isGameOver = newShips.every((s) => s.isSunk);
-    sendShotResultRef.current?.(row, col, result, sunkShipName, isGameOver);
+    const sunkShip =
+      result === "sunk"
+        ? newShips.find(
+            (ship) =>
+              ship.isSunk &&
+              ship.coordinates.some(
+                (coordinate) =>
+                  coordinate.row === row && coordinate.col === col,
+              ),
+          )
+        : undefined;
+    sendShotResultRef.current?.(
+      row,
+      col,
+      result,
+      sunkShipName,
+      isGameOver,
+      sunkShip,
+    );
 
     if (isGameOver) {
+      phaseRef.current = "gameover";
+      markRoomClosed(roomCodeRef.current);
       setPhase("gameover");
       setWinner("opponent");
       setStatusMessage("THẤT BẠI! Toàn bộ hạm đội của bạn đã bị đánh chìm.");
@@ -181,6 +236,7 @@ export default function OnlinePage() {
         `Đối thủ bắn trúng tại ${COL_LABELS[col]}${row + 1}! Đối thủ bắn tiếp...`,
       );
     } else {
+      isMyTurnRef.current = true;
       setIsMyTurn(true);
       setStatusMessage(
         `Đối thủ bắn trượt tại ${COL_LABELS[col]}${row + 1}! Đến lượt bạn.`,
@@ -198,25 +254,42 @@ export default function OnlinePage() {
       isGameOver?: boolean;
       sunkShip?: PlacedShip;
     }) => {
+      if (phaseRef.current !== "playing") return;
+      const shotKey = `${data.row}:${data.col}`;
+      if (processedShotResultsRef.current.has(shotKey)) return;
+      processedShotResultsRef.current.add(shotKey);
+
       playShotSound(data.result);
 
       setEnemyBoard((prev) => {
         const next = prev.map((r) => r.map((c) => ({ ...c })));
-        next[data.row][data.col].state = data.result;
+        if (data.sunkShip) {
+          data.sunkShip.coordinates.forEach(({ row, col }) => {
+            if (next[row]?.[col]) next[row][col].state = "sunk";
+          });
+        } else {
+          next[data.row][data.col].state = data.result;
+        }
         return next;
       });
 
-      if (data.result === "sunk") {
-        setEnemySunkCount((c) => c + 1);
-      }
       if (data.sunkShip) {
         const newShip = data.sunkShip;
-        setSunkEnemyShips((prev) =>
-          prev.some((s) => s.id === newShip.id) ? prev : [...prev, newShip],
-        );
+        setSunkEnemyShips((prev) => {
+          if (prev.some((ship) => ship.id === newShip.id)) return prev;
+          return [...prev, newShip];
+        });
+        if (!sunkEnemyShipIdsRef.current.has(newShip.id)) {
+          sunkEnemyShipIdsRef.current.add(newShip.id);
+          setEnemySunkCount(sunkEnemyShipIdsRef.current.size);
+        }
+      } else if (data.result === "sunk") {
+        setEnemySunkCount((count) => count + 1);
       }
 
       if (data.isGameOver) {
+        phaseRef.current = "gameover";
+        markRoomClosed(roomCodeRef.current);
         setPhase("gameover");
         setWinner("me");
         setStatusMessage("CHIẾN THẮNG! Bạn đã đánh chìm toàn bộ hạm đội địch!");
@@ -227,12 +300,15 @@ export default function OnlinePage() {
         setStatusMessage(
           `Bùm! Bạn đã đánh chìm ${data.sunkShipName}! Bắn tiếp đi!`,
         );
+        isMyTurnRef.current = true;
         setIsMyTurn(true);
       } else if (data.result === "hit") {
         setStatusMessage("Trúng rồi! Bạn được bắn thêm 1 lượt nữa.");
+        isMyTurnRef.current = true;
         setIsMyTurn(true);
       } else {
         setStatusMessage("Trượt mất rồi! Chờ đối thủ bắn...");
+        isMyTurnRef.current = false;
         setIsMyTurn(false);
       }
     },
@@ -241,9 +317,12 @@ export default function OnlinePage() {
 
   // Callback khi đối thủ bấm "Sẵn sàng"
   const handleOpponentReady = useCallback(() => {
+    if (phaseRef.current !== "setup") return;
     setOpponentReady(true);
     if (myReadyRef.current) {
+      phaseRef.current = "playing";
       setPhase("playing");
+      isMyTurnRef.current = isHostRef.current;
       setIsMyTurn(isHostRef.current);
       setStatusMessage(
         isHostRef.current
@@ -258,7 +337,22 @@ export default function OnlinePage() {
   const handleOpponentJoined = useCallback(() => {
     setOpponentJoined(true);
     setOpponentLeftNotice(false);
-    if (phaseRef.current === "setup" || phaseRef.current === "lobby") {
+    if (phaseRef.current === "playing") {
+      setStatusMessage(
+        isMyTurnRef.current
+          ? "Đối thủ đã kết nối lại. Đến lượt bạn bắn."
+          : "Đối thủ đã kết nối lại. Chờ đối thủ bắn...",
+      );
+    } else if (phaseRef.current === "setup" && myReadyRef.current) {
+      if (readyRetryTimerRef.current) {
+        clearTimeout(readyRetryTimerRef.current);
+      }
+      setStatusMessage("Đã sẵn sàng! Đang đồng bộ với đối thủ...");
+      readyRetryTimerRef.current = setTimeout(() => {
+        readyRetryTimerRef.current = null;
+        if (myReadyRef.current) sendReadyRef.current?.();
+      }, 150);
+    } else if (phaseRef.current === "setup" || phaseRef.current === "lobby") {
       setStatusMessage(
         "Cả 2 người chơi đã vào phòng! Hãy xếp tàu và bấm Sẵn sàng.",
       );
@@ -267,17 +361,19 @@ export default function OnlinePage() {
 
   const handleOpponentLeft = useCallback(() => {
     // Nếu đối thủ đã bấm Đồng ý thoát (xử thua) thì giữ popup chiến thắng
-    if (forfeitHandledRef.current || phaseRef.current === "gameover") return;
+    if (forfeitHandledRef.current) return;
 
     setOpponentLeftNotice(true);
+    setOpponentJoined(false);
     if (phaseRef.current === "setup") {
-      setOpponentJoined(false);
       setOpponentReady(false);
       setStatusMessage(
         "Đối thủ đã out, vui lòng chờ người chơi khác vào phòng...",
       );
     } else if (phaseRef.current === "playing") {
       setStatusMessage("Đối thủ đã out, vui lòng chờ...");
+    } else if (phaseRef.current === "gameover") {
+      setOpponentJoined(false);
     }
   }, []);
 
@@ -286,6 +382,10 @@ export default function OnlinePage() {
     forfeitHandledRef.current = true;
     markRoomClosed(roomCodeRef.current);
     setRoomCode(""); // Ngắt ngay kết nối channel phòng cũ
+    setOpponentJoined(false);
+    phaseRef.current = "gameover";
+    setPhase("gameover");
+    setWinner("me");
     setOpponentLeftNotice(false);
     setOpponentLeftWin(true);
     setStatusMessage("Đối thủ đã out — Bạn đã chiến thắng! Đang đóng phòng...");
@@ -295,10 +395,48 @@ export default function OnlinePage() {
     }, 3000);
   }, []);
 
+  const handleOpponentRematch = useCallback(() => {
+    if (phaseRef.current !== "gameover") return;
+    const emptyBoard = createEmptyBoard();
+    unmarkRoomClosed(roomCodeRef.current);
+    processedShotResultsRef.current.clear();
+    sunkEnemyShipIdsRef.current.clear();
+    myBoardRef.current = emptyBoard;
+    myShipsRef.current = [];
+    phaseRef.current = "setup";
+    setMyBoard(emptyBoard);
+    setMyShips([]);
+    setEnemyBoard(createEmptyBoard());
+    setEnemySunkCount(0);
+    setSunkEnemyShips([]);
+    setSelectedShip(FLEET[0]);
+    setOrientation("horizontal");
+    myReadyRef.current = false;
+    setMyReady(false);
+    setOpponentReady(false);
+    isMyTurnRef.current = false;
+    setIsMyTurn(false);
+    setWinner(null);
+    setOpponentLeftNotice(false);
+    setOpponentLeftWin(false);
+    forfeitHandledRef.current = false;
+    setPhase("setup");
+    setStatusMessage("Đối thủ muốn chơi lại. Hãy xếp tàu và bấm Sẵn sàng.");
+  }, []);
+
+  const handleRoomNotFound = useCallback(() => {
+    phaseRef.current = "lobby";
+    setRoomCode("");
+    setPhase("lobby");
+    setOpponentJoined(false);
+    setStatusMessage("Không tìm thấy phòng hoặc chủ phòng đã rời");
+  }, []);
+
   const {
     sendReady,
     sendShot,
     sendShotResult,
+    sendRematch,
     sendForfeit,
     sendLeave,
     leaveRoom,
@@ -310,18 +448,26 @@ export default function OnlinePage() {
     handleOpponentJoined,
     handleOpponentForfeit,
     handleOpponentLeft,
+    handleOpponentRematch,
+    handleRoomNotFound,
+    isHost,
   );
 
   useEffect(() => {
     sendShotResultRef.current = sendShotResult;
-  }, [sendShotResult]);
+    sendReadyRef.current = sendReady;
+  }, [sendReady, sendShotResult]);
 
   // Tạo phòng mới với mã 6 ký tự
   const handleCreateRoom = () => {
     const closed = getClosedRooms();
     let code = "";
     do {
-      code = Math.random().toString(36).substring(2, 8).toUpperCase();
+      code = Array.from({ length: 6 }, () =>
+        ROOM_CODE_CHARS.charAt(
+          Math.floor(Math.random() * ROOM_CODE_CHARS.length),
+        ),
+      ).join("");
     } while (closed.includes(code));
 
     forfeitHandledRef.current = false;
@@ -329,16 +475,26 @@ export default function OnlinePage() {
     setOpponentLeftWin(false);
     setOpponentJoined(false);
     setOpponentReady(false);
+    myReadyRef.current = false;
     setMyReady(false);
     setWinner(null);
     setRoomCode(code);
     setIsHost(true);
+    phaseRef.current = "setup";
     setPhase("setup");
     setStatusMessage(
       `Đã tạo phòng ${code}! Gửi mã này cho bạn bè rồi xếp tàu.`,
     );
   };
   const handleClickReturn = async () => {
+    if (opponentLeftNotice || opponentLeftWin) {
+      if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
+      await leaveRoom();
+      setRoomCode("");
+      window.location.assign("/");
+      return;
+    }
+
     if (phase === "playing" && !winner) {
       setShowExitConfirm(true);
       return;
@@ -391,10 +547,12 @@ export default function OnlinePage() {
     setOpponentLeftWin(false);
     setOpponentJoined(false);
     setOpponentReady(false);
+    myReadyRef.current = false;
     setMyReady(false);
     setWinner(null);
     setRoomCode(clean);
     setIsHost(false);
+    phaseRef.current = "setup";
     setPhase("setup");
     setStatusMessage(`Đang vào phòng ${clean}...`);
   };
@@ -433,11 +591,14 @@ export default function OnlinePage() {
   };
 
   const handleReady = () => {
-    if (myShips.length !== FLEET.length) return;
+    if (myShips.length !== FLEET.length || !opponentJoined) return;
+    myReadyRef.current = true;
     setMyReady(true);
     sendReady();
     if (opponentReady) {
+      phaseRef.current = "playing";
       setPhase("playing");
+      isMyTurnRef.current = isHost;
       setIsMyTurn(isHost);
       setStatusMessage(
         isHost
@@ -460,19 +621,86 @@ export default function OnlinePage() {
   };
 
   const handleResetGame = () => {
-    setMyBoard(createEmptyBoard());
+    if (myReady) return;
+    const emptyBoard = createEmptyBoard();
+    myBoardRef.current = emptyBoard;
+    myShipsRef.current = [];
+    setMyBoard(emptyBoard);
     setMyShips([]);
     setEnemyBoard(createEmptyBoard());
     setEnemySunkCount(0);
+    processedShotResultsRef.current.clear();
+    sunkEnemyShipIdsRef.current.clear();
     setSelectedShip(FLEET[0]);
     setOrientation("horizontal");
+    myReadyRef.current = false;
     setMyReady(false);
-    setOpponentReady(false);
     setWinner(null);
-    setPhase("setup");
     setSunkEnemyShips([]);
     setStatusMessage(`Phòng ${roomCode}: Xếp lại tàu cho ván mới.`);
   };
+
+  const handleStartRematch = () => {
+    if (phaseRef.current !== "gameover" || !opponentJoined) return;
+    const emptyBoard = createEmptyBoard();
+    unmarkRoomClosed(roomCode);
+    processedShotResultsRef.current.clear();
+    sunkEnemyShipIdsRef.current.clear();
+    myBoardRef.current = emptyBoard;
+    myShipsRef.current = [];
+    phaseRef.current = "setup";
+    setMyBoard(emptyBoard);
+    setMyShips([]);
+    setEnemyBoard(createEmptyBoard());
+    setEnemySunkCount(0);
+    setSunkEnemyShips([]);
+    setSelectedShip(FLEET[0]);
+    setOrientation("horizontal");
+    myReadyRef.current = false;
+    setMyReady(false);
+    setOpponentReady(false);
+    isMyTurnRef.current = false;
+    setIsMyTurn(false);
+    setWinner(null);
+    setOpponentLeftNotice(false);
+    setOpponentLeftWin(false);
+    forfeitHandledRef.current = false;
+    setPhase("setup");
+    setStatusMessage(`Phòng ${roomCode}: Xếp tàu cho ván mới.`);
+    sendRematch();
+  };
+
+  useEffect(() => {
+    if (phase !== "setup" || myReady) return;
+
+    const handleSetupKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "r" ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement)
+      ) {
+        return;
+      }
+      playRotateSound();
+      setOrientation((current) =>
+        current === "horizontal" ? "vertical" : "horizontal",
+      );
+    };
+
+    window.addEventListener("keydown", handleSetupKeyDown);
+    return () => window.removeEventListener("keydown", handleSetupKeyDown);
+  }, [myReady, phase]);
 
   const previewCoords =
     phase === "setup" && !myReady && selectedShip && hoveredCell
@@ -632,17 +860,25 @@ export default function OnlinePage() {
                   const isPreviewStart =
                     !isEnemy &&
                     phase === "setup" &&
+                    !myReady &&
+                    isPreviewValid &&
                     selectedShip &&
                     hoveredCell?.row === rIdx &&
                     hoveredCell?.col === cIdx;
+                  const canClickCell = isEnemy
+                    ? phase === "playing" &&
+                      isMyTurn &&
+                      cell.state === "empty"
+                    : phase === "setup" && !myReady;
                   return (
                     <button
                       key={`${rIdx}-${cIdx}`}
+                      disabled={!canClickCell}
                       onMouseEnter={() =>
                         !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
                       }
                       onClick={() => onCellClick?.(rIdx, cIdx)}
-                      className={`relative ${cellSize} border flex items-center justify-center transition-colors duration-75 ${cellClass}`}
+                      className={`relative ${cellSize} border flex items-center justify-center transition-colors duration-75 disabled:cursor-default ${cellClass}`}
                     >
                       {shipStartingHere &&
                         (() => {
@@ -735,14 +971,9 @@ export default function OnlinePage() {
               : "← Rời trận"}
         </button>
 
-        {roomCode && phase !== "lobby" && (
-          <span className="rounded-lg bg-sky-100 px-3 py-1 font-mono text-sm font-bold text-sky-800">
-            Phòng: {roomCode}
-          </span>
-        )}
       </div>
       <div className="text-center">
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <h1 className="text-3xl font-bold tracking-wider text-sky-700">
             BATTLESHIP ONLINE
           </h1>
@@ -751,7 +982,7 @@ export default function OnlinePage() {
               type="button"
               onClick={handleCopyRoomCode}
               title="Copy mã phòng"
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold tracking-wider transition cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-full border border-sky-300 bg-white px-3 py-1 text-xs font-bold tracking-wider text-sky-800 transition hover:bg-sky-50"
             >
               <span>Phòng: {roomCode}</span>
               {copied ? (
@@ -776,7 +1007,7 @@ export default function OnlinePage() {
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  className="w-3.5 h-3.5 text-slate-300"
+                  className="w-3.5 h-3.5 text-slate-500"
                 >
                   <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
                   <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
@@ -797,7 +1028,9 @@ export default function OnlinePage() {
           {statusMessage}
         </p>
       </div>
-      {opponentLeftNotice && !opponentLeftWin && (
+      {opponentLeftNotice &&
+        !opponentLeftWin &&
+        phase !== "setup" && (
         <div className="mb-3 flex w-full max-w-xl items-center justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">
           <span>Đối thủ đã out, vui lòng chờ...</span>
           <button
@@ -819,16 +1052,20 @@ export default function OnlinePage() {
           >
             Tạo phòng mới
           </button>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <div className="flex-1 h-px bg-slate-800" />
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <div className="flex-1 h-px bg-slate-300" />
             <span>HOẶC</span>
-            <div className="flex-1 h-px bg-slate-800" />
+            <div className="flex-1 h-px bg-slate-300" />
           </div>
           <div className="flex gap-2">
             <input
               type="text"
               value={roomInput}
               onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleJoinRoom();
+              }}
+              maxLength={6}
               placeholder="Nhập mã phòng..."
               className="flex-1 bg-sky-50 border border-sky-300 text-slate-800 placeholder:text-slate-400 rounded-lg px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-sky-500"
             />
@@ -841,7 +1078,7 @@ export default function OnlinePage() {
           </div>
           <Link
             href="/games/battleship"
-            className="text-center text-xs text-slate-400 hover:text-slate-200 mt-2 "
+            className="text-center text-xs text-slate-600 hover:text-slate-900 mt-2 "
           >
             ← Quay lại chơi với Bot
           </Link>
@@ -908,6 +1145,7 @@ export default function OnlinePage() {
               <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
                 <button
                   type="button"
+                  disabled={myReady}
                   onClick={() => {
                     playRotateSound();
                     setOrientation((o) =>
@@ -959,6 +1197,7 @@ export default function OnlinePage() {
 
                 <button
                   type="button"
+                  disabled={myReady}
                   onClick={handleResetGame}
                   className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -988,8 +1227,9 @@ export default function OnlinePage() {
 
               {myShips.length === FLEET.length && !myReady && (
                 <button
+                  disabled={!opponentJoined}
                   onClick={handleReady}
-                  className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
+                  className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
                 >
                   Sẵn sàng chiến đấu!
                 </button>
@@ -1035,14 +1275,15 @@ export default function OnlinePage() {
             </div>
           </div>
 
-          <div className="flex gap-3">
+          {phase === "gameover" && (
             <button
-              onClick={handleClickReturn}
-              className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600"
+              disabled={!opponentJoined || opponentLeftNotice}
+              onClick={handleStartRematch}
+              className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              ← Quay về
+              Chơi lại cùng phòng
             </button>
-          </div>
+          )}
         </div>
       )}
 

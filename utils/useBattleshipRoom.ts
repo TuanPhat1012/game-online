@@ -3,26 +3,88 @@
 import { useCallback, useEffect, useRef } from "react";
 import { supabase } from "@/utils/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
+import { BOARD_SIZE } from "@/utils/gameLogic";
 import { PlacedShip } from "@/types/game";
+
+type ShotResult = {
+  row: number;
+  col: number;
+  result: "hit" | "miss" | "sunk";
+  sunkShipName?: string;
+  isGameOver?: boolean;
+  sunkShip?: PlacedShip;
+};
+
+const isValidCoordinate = (payload: unknown): payload is {
+  row: number;
+  col: number;
+} & Record<string, unknown> => {
+  if (!payload || typeof payload !== "object") return false;
+  const { row, col } = payload as Record<string, unknown>;
+  return (
+    typeof row === "number" &&
+    typeof col === "number" &&
+    Number.isInteger(row) &&
+    Number.isInteger(col) &&
+    row >= 0 &&
+    row < BOARD_SIZE &&
+    col >= 0 &&
+    col < BOARD_SIZE
+  );
+};
+
+const isValidShotResult = (payload: unknown): payload is ShotResult => {
+  if (!isValidCoordinate(payload)) return false;
+  if (
+    (payload.result !== "hit" &&
+      payload.result !== "miss" &&
+      payload.result !== "sunk") ||
+    (payload.sunkShipName !== undefined &&
+      typeof payload.sunkShipName !== "string") ||
+    (payload.isGameOver !== undefined &&
+      typeof payload.isGameOver !== "boolean")
+  ) {
+    return false;
+  }
+
+  const ship = payload.sunkShip;
+  if (ship === undefined) return true;
+  if (!ship || typeof ship !== "object") return false;
+  const candidate = ship as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.size === "number" &&
+    Number.isInteger(candidate.size) &&
+    candidate.size > 0 &&
+    typeof candidate.hits === "number" &&
+    Number.isInteger(candidate.hits) &&
+    candidate.hits === candidate.size &&
+    candidate.isSunk === true &&
+    Array.isArray(candidate.coordinates) &&
+    candidate.coordinates.length === candidate.size &&
+    candidate.coordinates.every(isValidCoordinate)
+  );
+};
 
 export function useBattleshipRoom(
   roomCode: string,
   onReceiveShot: (row: number, col: number) => void,
-  onReceiveResult: (data: {
-    row: number;
-    col: number;
-    result: "hit" | "miss" | "sunk";
-    sunkShipName?: string;
-    isGameOver?: boolean;
-    sunkShip?: PlacedShip;
-  }) => void,
+  onReceiveResult: (data: ShotResult) => void,
   onOpponentReady: () => void,
   onOpponentJoined: () => void,
   onOpponentForfeit: () => void,
   onOpponentLeft?: () => void,
+  onOpponentRematch?: () => void,
+  onRoomNotFound?: () => void,
+  isHost: boolean = false,
 ) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const playerIdRef = useRef<string>("");
+  const roomCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const presenceLeaveTimersRef = useRef(
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
 
   const onReceiveShotRef = useRef(onReceiveShot);
   const onReceiveResultRef = useRef(onReceiveResult);
@@ -30,6 +92,8 @@ export function useBattleshipRoom(
   const onOpponentJoinedRef = useRef(onOpponentJoined);
   const onOpponentForfeitRef = useRef(onOpponentForfeit);
   const onOpponentLeftRef = useRef(onOpponentLeft);
+  const onOpponentRematchRef = useRef(onOpponentRematch);
+  const onRoomNotFoundRef = useRef(onRoomNotFound);
 
   useEffect(() => {
     onReceiveShotRef.current = onReceiveShot;
@@ -38,10 +102,13 @@ export function useBattleshipRoom(
     onOpponentJoinedRef.current = onOpponentJoined;
     onOpponentForfeitRef.current = onOpponentForfeit;
     onOpponentLeftRef.current = onOpponentLeft;
+    onOpponentRematchRef.current = onOpponentRematch;
+    onRoomNotFoundRef.current = onRoomNotFound;
   });
 
   useEffect(() => {
     if (!roomCode) return;
+    const presenceLeaveTimers = presenceLeaveTimersRef.current;
 
     if (!playerIdRef.current) {
       playerIdRef.current =
@@ -74,10 +141,15 @@ export function useBattleshipRoom(
         onOpponentReadyRef.current();
       })
       .on("broadcast", { event: "shoot" }, ({ payload }) => {
-        onReceiveShotRef.current(payload.row, payload.col);
+        if (isValidCoordinate(payload)) {
+          onReceiveShotRef.current(payload.row, payload.col);
+        }
       })
       .on("broadcast", { event: "shot_result" }, ({ payload }) => {
-        onReceiveResultRef.current(payload);
+        if (isValidShotResult(payload)) onReceiveResultRef.current(payload);
+      })
+      .on("broadcast", { event: "rematch" }, () => {
+        onOpponentRematchRef.current?.();
       })
       .on("broadcast", { event: "forfeit" }, () => {
         onOpponentForfeitRef.current();
@@ -87,34 +159,74 @@ export function useBattleshipRoom(
       })
       .on("presence", { event: "join" }, ({ key }) => {
         if (key && key !== myId) {
+          const pendingLeave = presenceLeaveTimers.get(key);
+          if (pendingLeave) {
+            clearTimeout(pendingLeave);
+            presenceLeaveTimers.delete(key);
+          }
           onOpponentJoinedRef.current();
         }
       })
       .on("presence", { event: "leave" }, ({ key }) => {
         if (key && key !== myId) {
-          onOpponentLeftRef.current?.();
+          const previousTimer = presenceLeaveTimers.get(key);
+          if (previousTimer) clearTimeout(previousTimer);
+          const timer = setTimeout(() => {
+            presenceLeaveTimers.delete(key);
+            const stillPresent = Object.entries(channel.presenceState()).some(
+              ([presenceKey, presences]) =>
+                presenceKey === key && presences.length > 0,
+            );
+            if (!stillPresent) onOpponentLeftRef.current?.();
+          }, 400);
+          presenceLeaveTimers.set(key, timer);
         }
+      })
+      .on("presence", { event: "sync" }, () => {
+        const othersPresent = Object.keys(channel.presenceState()).some(
+          (key) => key !== myId,
+        );
+        if (othersPresent) onOpponentJoinedRef.current();
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({ joined_at: Date.now() });
+          await channel.track({ joined_at: Date.now(), is_host: isHost });
           channel.send({
             type: "broadcast",
             event: "join",
             payload: {},
           });
+
+          if (!isHost) {
+            roomCheckTimerRef.current = setTimeout(() => {
+              const hostPresent = Object.values(channel.presenceState()).some(
+                (presences) =>
+                  presences.some(
+                    (presence) =>
+                      "is_host" in presence && presence.is_host === true,
+                  ),
+              );
+              if (!hostPresent) onRoomNotFoundRef.current?.();
+            }, 2500);
+          }
         }
       });
 
     channelRef.current = channel;
 
     return () => {
+      if (roomCheckTimerRef.current) {
+        clearTimeout(roomCheckTimerRef.current);
+        roomCheckTimerRef.current = null;
+      }
+      presenceLeaveTimers.forEach(clearTimeout);
+      presenceLeaveTimers.clear();
       if (channelRef.current === channel) {
         channelRef.current = null;
       }
       supabase.removeChannel(channel);
     };
-  }, [roomCode]);
+  }, [isHost, roomCode]);
 
   const sendJoined = useCallback(() => {
     channelRef.current?.send({
@@ -158,6 +270,14 @@ export function useBattleshipRoom(
     [],
   );
 
+  const sendRematch = useCallback(() => {
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "rematch",
+      payload: {},
+    });
+  }, []);
+
   const sendForfeit = useCallback(async () => {
     await channelRef.current?.send({
       type: "broadcast",
@@ -191,6 +311,7 @@ export function useBattleshipRoom(
     sendReady,
     sendShot,
     sendShotResult,
+    sendRematch,
     sendForfeit,
     sendLeave,
     leaveRoom,
