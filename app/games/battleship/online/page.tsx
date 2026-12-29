@@ -89,7 +89,6 @@ export default function OnlinePage() {
   const [opponentLeftWin, setOpponentLeftWin] = useState(false);
   const [showOpponentDisconnectedDialog, setShowOpponentDisconnectedDialog] =
     useState(false);
-  const [hostLeftSetup, setHostLeftSetup] = useState(false);
   const [phase, setPhase] = useState<OnlinePhase>("lobby");
   const [myReady, setMyReady] = useState(false);
   const [opponentReady, setOpponentReady] = useState(false);
@@ -347,7 +346,6 @@ export default function OnlinePage() {
   const handleOpponentJoined = useCallback(() => {
     setOpponentJoined(true);
     setOpponentLeftNotice(false);
-    setHostLeftSetup(false);
     setShowOpponentDisconnectedDialog(false);
     if (phaseRef.current === "playing") {
       setStatusMessage(
@@ -365,24 +363,21 @@ export default function OnlinePage() {
         if (myReadyRef.current) sendReadyRef.current?.();
       }, 150);
     } else if (phaseRef.current === "setup" || phaseRef.current === "lobby") {
-      setStatusMessage(
-        "Cả 2 người chơi đã vào phòng! Hãy xếp tàu và bấm Sẵn sàng.",
-      );
+      setStatusMessage("Đối thủ đã vào phòng! Hãy xếp tàu và bấm Sẵn sàng.");
     }
   }, []);
 
-  const handleOpponentLeft = useCallback((wasHost: boolean) => {
+  const handleOpponentLeft = useCallback(() => {
     if (forfeitHandledRef.current) return;
 
     setOpponentLeftNotice(true);
     setOpponentJoined(false);
     if (phaseRef.current === "setup") {
+      myReadyRef.current = false;
+      setMyReady(false);
       setOpponentReady(false);
-      setHostLeftSetup(wasHost);
       setStatusMessage(
-        wasHost
-          ? "Chủ phòng đã rời phòng."
-          : "Đối thủ đã rời phòng. Đang chờ người chơi khác...",
+        "Đối thủ đã rời phòng — đang chờ người chơi vào lại...",
       );
     } else if (phaseRef.current === "playing") {
       setShowExitConfirm(false);
@@ -443,7 +438,6 @@ export default function OnlinePage() {
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
     setShowOpponentDisconnectedDialog(false);
-    setHostLeftSetup(false);
     forfeitHandledRef.current = false;
     myRematchRequestedRef.current = false;
     setMyRematchRequested(false);
@@ -479,10 +473,24 @@ export default function OnlinePage() {
 
   const handleRoomNotFound = useCallback(() => {
     phaseRef.current = "lobby";
+    roomCodeRef.current = "";
+    isHostRef.current = false;
+    setIsHost(false);
     setRoomCode("");
     setPhase("lobby");
     setOpponentJoined(false);
-    setStatusMessage("Không tìm thấy phòng hoặc chủ phòng đã rời");
+    setOpponentReady(false);
+    myReadyRef.current = false;
+    setMyReady(false);
+    setOpponentLeftNotice(false);
+    setStatusMessage("Không tìm thấy phòng hoặc phòng đã đóng");
+  }, []);
+
+  const handleHostRoleChange = useCallback((nextIsHost: boolean) => {
+    if (phaseRef.current !== "setup") return false;
+    isHostRef.current = nextIsHost;
+    setIsHost(nextIsHost);
+    return true;
   }, []);
 
   const {
@@ -508,6 +516,7 @@ export default function OnlinePage() {
     handleOpponentRematchDecline,
     handleRoomNotFound,
     isHost,
+    handleHostRoleChange,
   );
 
   useEffect(() => {
@@ -531,7 +540,6 @@ export default function OnlinePage() {
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
     setShowOpponentDisconnectedDialog(false);
-    setHostLeftSetup(false);
     setOpponentJoined(false);
     setOpponentReady(false);
     myReadyRef.current = false;
@@ -544,6 +552,7 @@ export default function OnlinePage() {
     isMyTurnRef.current = false;
     setIsMyTurn(false);
     setRoomCode(code);
+    isHostRef.current = true;
     setIsHost(true);
     phaseRef.current = "setup";
     setPhase("setup");
@@ -621,9 +630,7 @@ export default function OnlinePage() {
       return;
     }
     if (getClosedRooms().includes(clean)) {
-      setStatusMessage(
-        `Phòng ${clean} đã kết thúc. Vui lòng tạo hoặc nhập mã phòng mới!`,
-      );
+      setStatusMessage("Không tìm thấy phòng hoặc phòng đã đóng");
       setRoomInput("");
       return;
     }
@@ -632,7 +639,6 @@ export default function OnlinePage() {
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
     setShowOpponentDisconnectedDialog(false);
-    setHostLeftSetup(false);
     setOpponentJoined(false);
     setOpponentReady(false);
     myReadyRef.current = false;
@@ -645,6 +651,7 @@ export default function OnlinePage() {
     isMyTurnRef.current = false;
     setIsMyTurn(false);
     setRoomCode(clean);
+    isHostRef.current = false;
     setIsHost(false);
     phaseRef.current = "setup";
     setPhase("setup");
@@ -692,10 +699,10 @@ export default function OnlinePage() {
     if (opponentReady) {
       phaseRef.current = "playing";
       setPhase("playing");
-      isMyTurnRef.current = isHost;
-      setIsMyTurn(isHost);
+      isMyTurnRef.current = isHostRef.current;
+      setIsMyTurn(isHostRef.current);
       setStatusMessage(
-        isHost
+        isHostRef.current
           ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
           : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
       );
@@ -1065,16 +1072,14 @@ export default function OnlinePage() {
             ? "sky"
             : "amber"
         : phase === "setup"
-          ? hostLeftSetup
-            ? "rose"
-            : myReady && opponentReady
-              ? "emerald"
-                : myReady || opponentReady || !opponentJoined
-                ? "amber"
-                : "slate"
-            : statusMessage.includes("Không tìm thấy") ||
-                statusMessage.includes("đã kết thúc") ||
-                statusMessage.includes("Vui lòng nhập")
+          ? myReady && opponentReady
+            ? "emerald"
+            : myReady || opponentReady || !opponentJoined || opponentLeftNotice
+              ? "amber"
+              : "slate"
+          : statusMessage.includes("Không tìm thấy") ||
+              statusMessage.includes("đã kết thúc") ||
+              statusMessage.includes("Vui lòng nhập")
             ? "rose"
             : "slate";
   const statusIndicatorClass =
@@ -1204,24 +1209,21 @@ export default function OnlinePage() {
           </div>
         )}
 
-      {(hostLeftSetup || (opponentLeftNotice && phase === "playing")) &&
+      {opponentLeftNotice &&
+        phase === "playing" &&
         !showOpponentDisconnectedDialog && (
-        <div className="flex w-full max-w-6xl items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span>
-            {hostLeftSetup
-              ? "Chủ phòng đã rời phòng."
-              : "Đối thủ đã rời phòng. Trận đấu đang tạm dừng."}
-          </span>
-          <button
-            onClick={
-              hostLeftSetup ? handleClickReturn : handleClaimWinAndLeave
-            }
-            className="shrink-0 rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
-          >
-            {hostLeftSetup ? "Rời phòng" : "Nhận thắng & rời phòng"}
-          </button>
-        </div>
-      )}
+          <div className="flex w-full max-w-6xl items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>
+              Đối thủ đã rời phòng. Trận đấu đang tạm dừng.
+            </span>
+            <button
+              onClick={handleClaimWinAndLeave}
+              className="shrink-0 rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
+            >
+              Nhận thắng &amp; rời phòng
+            </button>
+          </div>
+        )}
 
       {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
       {phase === "lobby" && (

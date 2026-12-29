@@ -15,6 +15,11 @@ type ShotResult = {
   sunkShip?: PlacedShip;
 };
 
+type PresencePlayer = {
+  playerId: string;
+  joinedAt: number;
+};
+
 const isValidCoordinate = (payload: unknown): payload is {
   row: number;
   col: number;
@@ -80,9 +85,14 @@ export function useBattleshipRoom(
   onOpponentRematchDecline?: () => void,
   onRoomNotFound?: () => void,
   isHost: boolean = false,
+  onHostRoleChange?: (isHost: boolean) => boolean,
 ) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const playerIdRef = useRef<string>("");
+  const joinedRoomCodeRef = useRef("");
+  const joinedAtRef = useRef(0);
+  const isHostRef = useRef(isHost);
+  const roomVerifiedRef = useRef(false);
   const roomCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const presenceLeaveTimersRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
@@ -98,6 +108,11 @@ export function useBattleshipRoom(
   const onOpponentRematchAcceptRef = useRef(onOpponentRematchAccept);
   const onOpponentRematchDeclineRef = useRef(onOpponentRematchDecline);
   const onRoomNotFoundRef = useRef(onRoomNotFound);
+  const onHostRoleChangeRef = useRef(onHostRoleChange);
+
+  useEffect(() => {
+    isHostRef.current = isHost;
+  }, [isHost]);
 
   useEffect(() => {
     onReceiveShotRef.current = onReceiveShot;
@@ -110,11 +125,25 @@ export function useBattleshipRoom(
     onOpponentRematchAcceptRef.current = onOpponentRematchAccept;
     onOpponentRematchDeclineRef.current = onOpponentRematchDecline;
     onRoomNotFoundRef.current = onRoomNotFound;
+    onHostRoleChangeRef.current = onHostRoleChange;
   });
 
   useEffect(() => {
-    if (!roomCode) return;
+    if (!roomCode) {
+      joinedRoomCodeRef.current = "";
+      joinedAtRef.current = 0;
+      roomVerifiedRef.current = false;
+      return;
+    }
+
+    if (joinedRoomCodeRef.current !== roomCode) {
+      joinedRoomCodeRef.current = roomCode;
+      joinedAtRef.current = Date.now();
+      roomVerifiedRef.current = false;
+    }
+
     const presenceLeaveTimers = presenceLeaveTimersRef.current;
+    const shouldVerifyRoom = !isHostRef.current;
 
     if (!playerIdRef.current) {
       playerIdRef.current =
@@ -124,6 +153,8 @@ export function useBattleshipRoom(
     }
 
     const myId = playerIdRef.current;
+    const joinedAt = joinedAtRef.current;
+    let presenceSynced = false;
 
     const channel = supabase.channel(`battleship-${roomCode}`, {
       config: {
@@ -131,6 +162,92 @@ export function useBattleshipRoom(
         presence: { key: myId },
       },
     });
+    channelRef.current = channel;
+
+    const getPlayers = (): PresencePlayer[] => {
+      const playersById = new Map<string, PresencePlayer>();
+      for (const [key, presences] of Object.entries(channel.presenceState())) {
+        for (const presence of presences) {
+          const metadata = presence as Record<string, unknown>;
+          const playerId =
+            typeof metadata.playerId === "string" ? metadata.playerId : key;
+          const metadataJoinedAt =
+            typeof metadata.joinedAt === "number"
+              ? metadata.joinedAt
+              : metadata.joined_at;
+          const playerJoinedAt =
+            typeof metadataJoinedAt === "number" &&
+            Number.isFinite(metadataJoinedAt)
+              ? metadataJoinedAt
+              : Number.MAX_SAFE_INTEGER;
+          const current = playersById.get(playerId);
+          if (!current || playerJoinedAt < current.joinedAt) {
+            playersById.set(playerId, {
+              playerId,
+              joinedAt: playerJoinedAt,
+            });
+          }
+        }
+      }
+
+      if (!playersById.has(myId)) {
+        playersById.set(myId, { playerId: myId, joinedAt });
+      }
+      return [...playersById.values()];
+    };
+
+    const hasOtherPlayer = () =>
+      Object.entries(channel.presenceState()).some(([key, presences]) =>
+        presences.some((presence) => {
+          const metadata = presence as Record<string, unknown>;
+          const playerId =
+            typeof metadata.playerId === "string" ? metadata.playerId : key;
+          return playerId !== myId;
+        }),
+      );
+
+    const clearRoomCheckTimer = () => {
+      if (roomCheckTimerRef.current) {
+        clearTimeout(roomCheckTimerRef.current);
+        roomCheckTimerRef.current = null;
+      }
+    };
+
+    const verifyRoom = () => {
+      if (roomVerifiedRef.current) return;
+      roomVerifiedRef.current = true;
+      clearRoomCheckTimer();
+    };
+
+    const trackPresence = (host: boolean) =>
+      channel.track({
+        playerId: myId,
+        joinedAt,
+        isHost: host,
+        joined_at: joinedAt,
+        is_host: host,
+      });
+
+    const reconcileHost = () => {
+      if (!presenceSynced) return;
+      const players = getPlayers();
+      players.sort((left, right) => {
+        if (left.joinedAt !== right.joinedAt) {
+          return left.joinedAt - right.joinedAt;
+        }
+        return left.playerId < right.playerId
+          ? -1
+          : left.playerId > right.playerId
+            ? 1
+            : 0;
+      });
+      const electedHost = players[0]?.playerId === myId;
+      if (electedHost === isHostRef.current) return;
+
+      if (onHostRoleChangeRef.current?.(electedHost) === false) return;
+      isHostRef.current = electedHost;
+      void trackPresence(electedHost);
+    };
 
     channel
       .on("broadcast", { event: "join" }, ({ payload }) => {
@@ -176,16 +293,8 @@ export function useBattleshipRoom(
             clearTimeout(pendingLeave);
             presenceLeaveTimers.delete(key);
           }
-          const hostPresent = channel
-            .presenceState()[key]
-            ?.some(
-              (presence) =>
-                "is_host" in presence && presence.is_host === true,
-            );
-          if (hostPresent && roomCheckTimerRef.current) {
-            clearTimeout(roomCheckTimerRef.current);
-            roomCheckTimerRef.current = null;
-          }
+          if (hasOtherPlayer()) verifyRoom();
+          reconcileHost();
           onOpponentJoinedRef.current();
         }
       })
@@ -193,7 +302,8 @@ export function useBattleshipRoom(
         if (key && key !== myId) {
           const wasHost = leftPresences.some(
             (presence) =>
-              "is_host" in presence && presence.is_host === true,
+              ("isHost" in presence && presence.isHost === true) ||
+              ("is_host" in presence && presence.is_host === true),
           );
           const previousTimer = presenceLeaveTimers.get(key);
           if (previousTimer) clearTimeout(previousTimer);
@@ -203,57 +313,54 @@ export function useBattleshipRoom(
               ([presenceKey, presences]) =>
                 presenceKey === key && presences.length > 0,
             );
-            if (!stillPresent) onOpponentLeftRef.current?.(wasHost);
+            if (!stillPresent) {
+              reconcileHost();
+              onOpponentLeftRef.current?.(wasHost);
+            }
           }, 400);
           presenceLeaveTimers.set(key, timer);
         }
       })
       .on("presence", { event: "sync" }, () => {
-        const presenceState = channel.presenceState();
-        const hostPresent = Object.values(presenceState).some((presences) =>
-          presences.some(
-            (presence) => "is_host" in presence && presence.is_host === true,
-          ),
-        );
-        if (hostPresent && roomCheckTimerRef.current) {
-          clearTimeout(roomCheckTimerRef.current);
-          roomCheckTimerRef.current = null;
+        presenceSynced = true;
+        if (hasOtherPlayer()) {
+          verifyRoom();
+          onOpponentJoinedRef.current();
         }
-        const othersPresent = Object.keys(presenceState).some((key) => key !== myId);
-        if (othersPresent) onOpponentJoinedRef.current();
+        reconcileHost();
       })
       .subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
-          await channel.track({ joined_at: Date.now(), is_host: isHost });
+        if (status === "SUBSCRIBED" && channelRef.current === channel) {
+          await trackPresence(isHostRef.current);
+          if (channelRef.current !== channel) return;
           channel.send({
             type: "broadcast",
             event: "join",
             payload: {},
           });
 
-          if (!isHost) {
-            roomCheckTimerRef.current = setTimeout(() => {
-              roomCheckTimerRef.current = null;
-              const hostPresent = Object.values(channel.presenceState()).some(
-                (presences) =>
-                  presences.some(
-                    (presence) =>
-                      "is_host" in presence && presence.is_host === true,
-                  ),
-              );
-              if (!hostPresent) onRoomNotFoundRef.current?.();
-            }, 2500);
+          if (shouldVerifyRoom && !roomVerifiedRef.current) {
+            if (hasOtherPlayer()) {
+              verifyRoom();
+            } else if (!roomCheckTimerRef.current) {
+              roomCheckTimerRef.current = setTimeout(() => {
+                roomCheckTimerRef.current = null;
+                if (roomVerifiedRef.current) return;
+                if (hasOtherPlayer()) {
+                  verifyRoom();
+                  return;
+                }
+                roomVerifiedRef.current = true;
+                onRoomNotFoundRef.current?.();
+              }, 2500);
+            }
           }
+          reconcileHost();
         }
       });
 
-    channelRef.current = channel;
-
     return () => {
-      if (roomCheckTimerRef.current) {
-        clearTimeout(roomCheckTimerRef.current);
-        roomCheckTimerRef.current = null;
-      }
+      clearRoomCheckTimer();
       presenceLeaveTimers.forEach(clearTimeout);
       presenceLeaveTimers.clear();
       if (channelRef.current === channel) {
@@ -261,7 +368,7 @@ export function useBattleshipRoom(
       }
       supabase.removeChannel(channel);
     };
-  }, [isHost, roomCode]);
+  }, [roomCode]);
 
   const sendJoined = useCallback(() => {
     channelRef.current?.send({
