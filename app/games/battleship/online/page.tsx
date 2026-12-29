@@ -232,6 +232,9 @@ export default function OnlinePage() {
       setStatusMessage("Đối thủ đã xếp thuyền xong, đang chờ bạn...");
     }
   }, []);
+  const handleOpponentForfeit = useCallback(() => {
+    alert("Đối thủ đã thoát trận — Bạn thắng!");
+  }, []);
 
   const { sendReady, sendShot, sendShotResult } = useBattleshipRoom(
     roomCode,
@@ -239,6 +242,7 @@ export default function OnlinePage() {
     handleReceiveResult,
     handleOpponentReady,
     handleOpponentJoined,
+    handleOpponentForfeit,
   );
 
   useEffect(() => {
