@@ -422,6 +422,12 @@ export default function OnlinePage() {
           }`}
         >
           {statusMessage}
+          <Link
+            href="/online"
+            className="inline-block mt-2 text-xs text-sky-400 hover:text-sky-300 underline"
+          >
+            Chơi Online với bạn bè →
+          </Link>
         </p>
       </div>
 
