@@ -1,5 +1,6 @@
 "use client";
-
+import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
+import { ShipSprite } from "@/components/ShipSprite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -18,7 +19,6 @@ import {
   placeFleetRandomly,
   placeShipOnBoard,
 } from "@/utils/gameLogic";
-import { playShotSound } from "@/utils/sound";
 import { useBattleshipRoom } from "@/utils/useBattleshipRoom";
 
 const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
@@ -229,6 +229,7 @@ export default function OnlinePage() {
     const updated = [...myShips, placedShip];
     setMyBoard(newBoard);
     setMyShips(updated);
+    playPlaceSound();
 
     const nextShip =
       FLEET.find((s) => !updated.some((p) => p.id === s.id)) || null;
@@ -241,6 +242,7 @@ export default function OnlinePage() {
     setMyBoard(board);
     setMyShips(placedShips);
     setSelectedShip(null);
+    playPlaceSound();
   };
 
   const handleReady = () => {
@@ -310,105 +312,195 @@ export default function OnlinePage() {
     board: BoardCell[][],
     isEnemy: boolean,
     onCellClick?: (r: number, c: number) => void,
-  ) => (
-    <div
-      className={`bg-slate-900 border p-4 rounded-xl select-none transition ${
-        isEnemy && phase === "playing" && isMyTurn
-          ? "border-sky-500/70 shadow-lg shadow-sky-950/40"
-          : "border-slate-800"
-      }`}
-      onMouseLeave={() => !isEnemy && setHoveredCell(null)}
-      //
-      onContextMenu={(e) => {
-        if (phase === "setup" && !isEnemy) {
-          e.preventDefault(); // Chặn menu mặc định của trình duyệt
-          setOrientation((o) =>
-            o === "horizontal" ? "vertical" : "horizontal",
-          );
-        }
-      }}
-    >
-      <div className="flex items-center justify-between mb-3 px-1">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          {isEnemy ? "Bàn cờ đối thủ" : "Hạm đội của bạn"}
-        </span>
-        {phase !== "setup" && (
-          <span className="text-xs text-slate-500">
-            Còn sống:{" "}
-            {isEnemy
-              ? FLEET.length - enemySunkCount
-              : myShips.filter((s) => !s.isSunk).length}
-            /{FLEET.length}
-          </span>
-        )}
-      </div>
+    compact: boolean = false,
+  ) => {
+    const cellSize = compact
+      ? "w-6 h-6 sm:w-7 sm:h-7"
+      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12";
+    const labelColSize = compact ? "w-6 h-5 sm:w-7" : "w-8 h-6 sm:w-10 md:w-12";
+    const labelRowSize = compact
+      ? "w-6 h-6 sm:w-7 sm:h-7"
+      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12";
 
-      <div className="grid grid-cols-11 gap-1 mb-1">
-        <div />
-        {COL_LABELS.map((label) => (
-          <div
-            key={label}
-            className="w-7 h-6 md:w-9 flex items-center justify-center text-xs text-slate-500 font-semibold"
-          >
-            {label}
-          </div>
-        ))}
-      </div>
+    const gridBorder = isEnemy ? "border-orange-400/80" : "border-sky-400/70";
+    const outerBorder = isEnemy
+      ? "border-2 border-orange-500 shadow-xl shadow-orange-900/10"
+      : "border-2 border-sky-500 shadow-md";
 
-      {board.map((row, rIdx) => (
-        <div key={rIdx} className="grid grid-cols-11 gap-1 mb-1">
-          <div className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-xs text-slate-500 font-semibold">
-            {rIdx + 1}
-          </div>
-
-          {row.map((cell, cIdx) => {
-            const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
-            let cellClass = "bg-slate-800 border-slate-700";
-            let content = "";
-
-            if (cell.state === "sunk") {
-              cellClass = "bg-rose-800 border-rose-500";
-              content = "✕";
-            } else if (cell.state === "hit") {
-              cellClass = "bg-rose-500/80 border-rose-300";
-              content = "●";
-            } else if (cell.state === "miss") {
-              cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
-              content = "•";
-            } else if (cell.state === "ship" && !isEnemy) {
-              cellClass = "bg-slate-700/60 border-slate-500/70";
-            } else if (inPreview) {
-              cellClass = isPreviewValid
-                ? "bg-emerald-500/60 border-emerald-400"
-                : "bg-rose-500/60 border-rose-400";
-            } else if (isEnemy && phase === "playing" && isMyTurn) {
-              cellClass +=
-                " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
-            }
-
-            return (
-              <button
-                key={`${rIdx}-${cIdx}`}
-                onMouseEnter={() =>
-                  !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
-                }
-                onClick={() => onCellClick?.(rIdx, cIdx)}
-                className={`w-7 h-7 md:w-9 md:h-9 border rounded-sm flex items-center justify-center text-xs font-bold transition-colors duration-75 ${cellClass}`}
-              >
-                {content}
-              </button>
+    return (
+      <div
+        className="flex flex-col items-stretch select-none"
+        onMouseLeave={() => !isEnemy && setHoveredCell(null)}
+        onContextMenu={(e) => {
+          if (phase === "setup" && !isEnemy && !myReady) {
+            e.preventDefault();
+            playRotateSound();
+            setOrientation((o) =>
+              o === "horizontal" ? "vertical" : "horizontal",
             );
-          })}
+          }
+        }}
+      >
+        {/* Thanh tiêu đề xanh dương */}
+        <div
+          className={`flex items-center justify-between px-4 py-1.5 mb-2 rounded-sm font-bold uppercase tracking-widest text-white shadow-sm ${
+            isEnemy && phase === "playing" && isMyTurn
+              ? "bg-linear-to-r from-sky-700 via-sky-500 to-sky-700"
+              : "bg-linear-to-r from-sky-800 via-sky-600 to-sky-800"
+          }`}
+        >
+          <span className={compact ? "text-[11px]" : "text-xs md:text-sm"}>
+            {isEnemy
+              ? phase === "playing"
+                ? isMyTurn
+                  ? "ĐẾN LƯỢT BẠN (BÀN CỜ ĐỊCH)"
+                  : "LƯỢT CỦA ĐỐI THỦ..."
+                : "KẾT QUẢ BÀN CỜ ĐỊCH"
+              : "HẠM ĐỘI CỦA BẠN"}
+          </span>
+          {phase !== "setup" && !compact && (
+            <span className="text-xs font-medium opacity-90">
+              Còn sống:{" "}
+              {isEnemy
+                ? FLEET.length - enemySunkCount
+                : myShips.filter((s) => !s.isSunk).length}
+              /{FLEET.length}
+            </span>
+          )}
         </div>
-      ))}
-    </div>
-  );
+
+        {/* Nhãn cột A - J */}
+        <div className="flex">
+          <div className={labelRowSize} />
+          <div className="flex">
+            {COL_LABELS.map((label) => (
+              <div
+                key={label}
+                className={`${labelColSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Lưới ô liền mạch */}
+        <div className="flex">
+          <div className="flex flex-col">
+            {board.map((_, rIdx) => (
+              <div
+                key={rIdx}
+                className={`${labelRowSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+              >
+                {rIdx + 1}
+              </div>
+            ))}
+          </div>
+
+          <div className={`bg-white/80 backdrop-blur-sm ${outerBorder}`}>
+            {board.map((row, rIdx) => (
+              <div key={rIdx} className="flex">
+                {row.map((cell, cIdx) => {
+                  const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
+                  let cellClass = `bg-white/60 ${gridBorder}`;
+                  let content: React.ReactNode = null;
+
+                  if (cell.state === "sunk") {
+                    cellClass = `bg-rose-600/85 ${gridBorder}`;
+                    content = (
+                      <span className="text-white font-black text-base md:text-xl leading-none">
+                        ✕
+                      </span>
+                    );
+                  } else if (cell.state === "hit") {
+                    cellClass = `bg-rose-500/80 ${gridBorder}`;
+                    content = (
+                      <div className="w-3/5 h-3/5 rounded-full bg-white shadow-inner border-2 border-rose-200" />
+                    );
+                  } else if (cell.state === "miss") {
+                    cellClass = `bg-sky-50/70 ${gridBorder}`;
+                    content = (
+                      <div className="w-3/5 h-3/5 rounded-full bg-white border-[3px] border-slate-300 shadow-md" />
+                    );
+                  } else if (cell.state === "ship" && !isEnemy) {
+                    cellClass = `bg-sky-200/85 ${gridBorder}`;
+                  } else if (inPreview) {
+                    cellClass = isPreviewValid
+                      ? "bg-emerald-400/50 border-emerald-500"
+                      : "bg-rose-400/50 border-rose-500";
+                  } else if (isEnemy && phase === "playing" && isMyTurn) {
+                    cellClass +=
+                      " hover:bg-sky-200/70 hover:border-sky-500 cursor-crosshair";
+                  }
+
+                  const visibleShips = !isEnemy ? myShips : [];
+                  const shipStartingHere = visibleShips.find(
+                    (s) =>
+                      s.coordinates[0].row === rIdx &&
+                      s.coordinates[0].col === cIdx,
+                  );
+
+                  return (
+                    <button
+                      key={`${rIdx}-${cIdx}`}
+                      onMouseEnter={() =>
+                        !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
+                      }
+                      onClick={() => onCellClick?.(rIdx, cIdx)}
+                      className={`relative ${cellSize} border flex items-center justify-center transition-colors duration-75 ${cellClass}`}
+                    >
+                      {shipStartingHere &&
+                        (() => {
+                          const shipOrientation =
+                            shipStartingHere.coordinates.length > 1 &&
+                            shipStartingHere.coordinates[0].row ===
+                              shipStartingHere.coordinates[1].row
+                              ? "horizontal"
+                              : "vertical";
+
+                          return (
+                            <div
+                              className="absolute top-0 left-0 pointer-events-none z-10 flex items-center justify-center"
+                              style={{
+                                width:
+                                  shipOrientation === "horizontal"
+                                    ? `${shipStartingHere.size * 100}%`
+                                    : "100%",
+                                height:
+                                  shipOrientation === "vertical"
+                                    ? `${shipStartingHere.size * 100}%`
+                                    : "100%",
+                              }}
+                            >
+                              <ShipSprite
+                                size={shipStartingHere.size}
+                                shipId={shipStartingHere.id}
+                                orientation={shipOrientation}
+                                isSunk={shipStartingHere.isSunk}
+                              />
+                            </div>
+                          );
+                        })()}
+
+                      <span className="relative z-20 flex items-center justify-center w-full h-full">
+                        {content}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
+    <main className="min-h-screen bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
       <div className="text-center">
         <div className="flex items-center justify-center gap-3">
-          <h1 className="text-3xl font-bold tracking-wider text-sky-400">
+          <h1 className="text-3xl font-bold tracking-wider text-sky-700">
             BATTLESHIP ONLINE
           </h1>
           {roomCode && (
@@ -424,10 +516,10 @@ export default function OnlinePage() {
         <p
           className={`mt-1 text-sm md:text-base font-medium ${
             winner === "me"
-              ? "text-emerald-400"
+              ? "text-emerald-600"
               : winner === "opponent"
-                ? "text-rose-400"
-                : "text-slate-300"
+                ? "text-rose-600"
+                : "text-slate-600"
           }`}
         >
           {statusMessage}
@@ -436,27 +528,26 @@ export default function OnlinePage() {
 
       {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
       {phase === "lobby" && (
-        <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl w-full max-w-sm flex flex-col gap-4">
+        <div className="bg-white/90 border border-sky-200 shadow-lg shadow-sky-200/60 p-6 rounded-xl w-full max-w-sm flex flex-col gap-4">
+          {" "}
           <button
             onClick={handleCreateRoom}
             className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition"
           >
             Tạo phòng mới
           </button>
-
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <div className="flex-1 h-px bg-slate-800" />
             <span>HOẶC</span>
             <div className="flex-1 h-px bg-slate-800" />
           </div>
-
           <div className="flex gap-2">
             <input
               type="text"
               value={roomInput}
               onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
               placeholder="Nhập mã phòng..."
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-sky-500"
+              className="flex-1 bg-sky-50 border border-sky-300 text-slate-800 placeholder:text-slate-400 rounded-lg px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-sky-500"
             />
             <button
               onClick={handleJoinRoom}
@@ -465,7 +556,6 @@ export default function OnlinePage() {
               Vào
             </button>
           </div>
-
           <Link
             href="/"
             className="text-center text-xs text-slate-400 hover:text-slate-200 mt-2 underline"
@@ -508,11 +598,12 @@ export default function OnlinePage() {
             <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
               <button
                 disabled={myReady}
-                onClick={() =>
+                onClick={() => {
+                  playRotateSound(); // 👈 ĐẶT TẠI ĐÂY
                   setOrientation((o) =>
                     o === "horizontal" ? "vertical" : "horizontal",
-                  )
-                }
+                  );
+                }}
                 className="flex-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm font-medium transition"
               >
                 Xoay: {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
@@ -550,22 +641,29 @@ export default function OnlinePage() {
 
       {/* GIAI ĐOẠN 3: CHIẾN ĐẤU & KẾT THÚC */}
       {(phase === "playing" || phase === "gameover") && (
-        <div className="flex flex-col items-center gap-6">
-          <div className="flex flex-col lg:flex-row gap-6 items-center">
-            {renderBoard(myBoard, false)}
-            {renderBoard(enemyBoard, true, handleShoot)}
+        <div className="flex flex-col items-center gap-6 w-full max-w-6xl">
+          <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start justify-center w-full">
+            {/* Bàn cờ nhỏ của bạn ở góc trái */}
+            <div className="shrink-0">
+              {renderBoard(myBoard, false, undefined, true)}
+            </div>
+
+            {/* Bàn cờ địch to bên phải */}
+            <div className="shrink-0">
+              {renderBoard(enemyBoard, true, handleShoot, false)}
+            </div>
           </div>
 
           <div className="flex gap-3">
             <button
               onClick={handleResetGame}
-              className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-sm font-medium transition"
+              className="px-6 py-2.5 bg-sky-700 hover:bg-sky-600 text-white border border-sky-800 rounded-lg text-sm font-semibold shadow-md transition"
             >
               Chơi ván mới
             </button>
             <Link
               href="/"
-              className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-sm text-slate-300 transition"
+              className="px-6 py-2.5 bg-white/90 hover:bg-sky-50 border border-sky-300 text-sky-800 rounded-lg text-sm font-medium shadow-sm transition"
             >
               Về chơi với Bot
             </Link>

@@ -1,10 +1,11 @@
 // utils/sound.ts
-const getAudioContext = () => {
+const getAudioContext = (): AudioContext | null => {
   if (typeof window === "undefined") return null;
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext })
       .webkitAudioContext;
+  if (!AudioCtx) return null;
   return new AudioCtx();
 };
 
@@ -68,4 +69,48 @@ export function playShotSound(type: "hit" | "miss" | "sunk") {
       osc.stop(now + delay + 0.35);
     });
   }
+}
+
+// Tiếng "tách" nhẹ khi xoay thuyền
+export function playRotateSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(520, ctx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(760, ctx.currentTime + 0.06);
+
+  gain.gain.setValueAtTime(0.12, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start();
+  osc.stop(ctx.currentTime + 0.08);
+}
+
+// Tiếng "cộp" trầm khi đặt thuyền xuống nước/bàn cờ
+export function playPlaceSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(220, ctx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(95, ctx.currentTime + 0.14);
+
+  gain.gain.setValueAtTime(0.22, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start();
+  osc.stop(ctx.currentTime + 0.15);
 }

@@ -1,5 +1,5 @@
 "use client";
-import { playShotSound } from "@/utils/sound";
+import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -71,7 +71,7 @@ export default function Home() {
 
     setPlayerBoard(newBoard);
     setPlayerShips(updatedPlaced);
-
+    playPlaceSound();
     const nextShip =
       FLEET.find((s) => !updatedPlaced.some((p) => p.id === s.id)) || null;
     setSelectedShip(nextShip);
@@ -89,6 +89,7 @@ export default function Home() {
     setPlayerBoard(board);
     setPlayerShips(placedShips);
     setSelectedShip(null);
+    playPlaceSound();
     setStatusMessage('Đã xếp ngẫu nhiên hạm đội! Nhấn "Bắt đầu chiến đấu".');
   };
 
@@ -261,179 +262,239 @@ export default function Home() {
     board: BoardCell[][],
     isEnemy: boolean,
     onCellClick?: (r: number, c: number) => void,
-  ) => (
-    <div
-      className={`bg-slate-900 border p-4 rounded-xl select-none transition ${
-        isEnemy && phase === "playing" && turn === "player"
-          ? "border-sky-500/70 shadow-lg shadow-sky-950/40"
-          : "border-slate-800"
-      }`}
-      onMouseLeave={() => !isEnemy && setHoveredCell(null)}
-      // 👇 THÊM ĐOẠN NÀY: Chuột phải để xoay tàu ngay trên bàn cờ
-      onContextMenu={(e) => {
-        if (phase === "setup" && !isEnemy) {
-          e.preventDefault(); // Chặn menu mặc định của trình duyệt
-          setOrientation((o) =>
-            o === "horizontal" ? "vertical" : "horizontal",
-          );
-        }
-      }}
-    >
-      <div className="flex items-center justify-between mb-3 px-1">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          {isEnemy ? "Bàn cờ địch" : "Hạm đội của bạn"}
-        </span>
-        {phase !== "setup" && (
-          <span className="text-xs text-slate-500">
-            Còn sống:{" "}
-            {(isEnemy ? botShips : playerShips).filter((s) => !s.isSunk).length}
-            /{FLEET.length}
+    compact: boolean = false,
+  ) => {
+    // Kích thước ô: Bàn cờ địch to vượt trội, bàn cờ mình nhỏ gọn góc trái
+    const cellSize = compact
+      ? "w-6 h-6 sm:w-7 sm:h-7"
+      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12";
+    const labelColSize = compact ? "w-6 h-5 sm:w-7" : "w-8 h-6 sm:w-10 md:w-12";
+    const labelRowSize = compact
+      ? "w-6 h-6 sm:w-7 sm:h-7"
+      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12";
+
+    // Màu kẻ lưới: Đỏ cam cho bàn địch khi đến lượt (như ảnh mẫu), xanh dương cho bàn mình
+    const gridBorder = isEnemy ? "border-orange-400/80" : "border-sky-400/70";
+    const outerBorder = isEnemy
+      ? "border-2 border-orange-500 shadow-xl shadow-orange-900/10"
+      : "border-2 border-sky-500 shadow-md";
+
+    return (
+      <div
+        className="flex flex-col items-stretch select-none"
+        onMouseLeave={() => !isEnemy && setHoveredCell(null)}
+        onContextMenu={(e) => {
+          if (phase === "setup" && !isEnemy) {
+            e.preventDefault();
+            playRotateSound();
+            setOrientation((o) =>
+              o === "horizontal" ? "vertical" : "horizontal",
+            );
+          }
+        }}
+      >
+        {/* Thanh tiêu đề xanh dương kiểu Battleship */}
+        <div
+          className={`flex items-center justify-between px-4 py-1.5 mb-2 rounded-sm font-bold uppercase tracking-widest text-white shadow-sm ${
+            isEnemy && phase === "playing" && turn === "player"
+              ? "bg-linear-to-r from-sky-700 via-sky-500 to-sky-700"
+              : "bg-linear-to-r from-sky-800 via-sky-600 to-sky-800"
+          }`}
+        >
+          <span className={compact ? "text-[11px]" : "text-xs md:text-sm"}>
+            {isEnemy
+              ? phase === "playing"
+                ? turn === "player"
+                  ? "ĐẾN LƯỢT BẠN (BÀN CỜ ĐỊCH)"
+                  : "LƯỢT CỦA ĐỐI THỦ..."
+                : "KẾT QUẢ BÀN CỜ ĐỊCH"
+              : "HẠM ĐỘI CỦA BẠN"}
           </span>
-        )}
-      </div>
-
-      {/* Nhãn cột A-J */}
-      <div className="grid grid-cols-11 gap-1 mb-1">
-        <div />
-        {COL_LABELS.map((label) => (
-          <div
-            key={label}
-            className="w-7 h-6 md:w-9 flex items-center justify-center text-xs text-slate-500 font-semibold"
-          >
-            {label}
-          </div>
-        ))}
-      </div>
-
-      {board.map((row, rIdx) => (
-        <div key={rIdx} className="grid grid-cols-11 gap-1 mb-1">
-          <div className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-xs text-slate-500 font-semibold">
-            {rIdx + 1}
-          </div>
-
-          {row.map((cell, cIdx) => {
-            const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
-            let cellClass = "bg-slate-800 border-slate-700";
-            let content = "";
-
-            if (cell.state === "sunk") {
-              cellClass = "bg-rose-800 border-rose-500";
-              content = "✕";
-            } else if (cell.state === "hit") {
-              cellClass = "bg-rose-500/80 border-rose-300";
-              content = "●";
-            } else if (cell.state === "miss") {
-              cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
-              content = "•";
-            } else if (
-              cell.state === "ship" &&
-              (!isEnemy || phase === "gameover")
-            ) {
-              cellClass = "bg-slate-700/60 border-slate-500/70";
-            } else if (inPreview) {
-              cellClass = isPreviewValid
-                ? "bg-emerald-500/60 border-emerald-400"
-                : "bg-rose-500/60 border-rose-400";
-            } else if (isEnemy && phase === "playing" && turn === "player") {
-              cellClass +=
-                " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
-            } else if (isEnemy && phase === "playing" && turn === "player") {
-              cellClass +=
-                " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
-            }
-
-            // Tìm con tàu bắt đầu tại ô này để vẽ hình ShipSprite kéo dài ra
-            const visibleShips =
-              !isEnemy || phase === "gameover"
-                ? isEnemy
-                  ? botShips
-                  : playerShips
-                : [];
-            const shipStartingHere = visibleShips.find(
-              (s) =>
-                s.coordinates[0].row === rIdx && s.coordinates[0].col === cIdx,
-            );
-
-            return (
-              <button
-                key={`${rIdx}-${cIdx}`}
-                onMouseEnter={() =>
-                  !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
-                }
-                onClick={() => onCellClick?.(rIdx, cIdx)}
-                className={`relative w-7 h-7 md:w-9 md:h-9 border rounded-sm flex items-center justify-center text-xs font-bold transition-colors duration-75 ${cellClass}`}
-              >
-                {shipStartingHere &&
-                  (() => {
-                    const shipOrientation =
-                      shipStartingHere.coordinates.length > 1 &&
-                      shipStartingHere.coordinates[0].row ===
-                        shipStartingHere.coordinates[1].row
-                        ? "horizontal"
-                        : "vertical";
-
-                    return (
-                      <div
-                        className="absolute top-0 left-0 pointer-events-none z-10 flex items-center justify-center"
-                        style={{
-                          width:
-                            shipOrientation === "horizontal"
-                              ? `calc(${shipStartingHere.size * 100}% + ${(shipStartingHere.size - 1) * 4}px)`
-                              : "100%",
-                          height:
-                            shipOrientation === "vertical"
-                              ? `calc(${shipStartingHere.size * 100}% + ${(shipStartingHere.size - 1) * 4}px)`
-                              : "100%",
-                        }}
-                      >
-                        <ShipSprite
-                          size={shipStartingHere.size}
-                          orientation={shipOrientation}
-                          isSunk={shipStartingHere.isSunk}
-                        />
-                      </div>
-                    );
-                  })()}
-
-                <span className="relative z-20">{content}</span>
-              </button>
-            );
-          })}
+          {phase !== "setup" && !compact && (
+            <span className="text-xs font-medium opacity-90">
+              Còn sống:{" "}
+              {
+                (isEnemy ? botShips : playerShips).filter((s) => !s.isSunk)
+                  .length
+              }
+              /{FLEET.length}
+            </span>
+          )}
         </div>
-      ))}
-    </div>
-  );
+
+        {/* Nhãn cột A - J */}
+        <div className="flex">
+          <div className={labelRowSize} />
+          <div className="flex">
+            {COL_LABELS.map((label) => (
+              <div
+                key={label}
+                className={`${labelColSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Lưới ô liền mạch (gap-0) nền trắng mờ */}
+        <div className="flex">
+          {/* Nhãn hàng 1 - 10 */}
+          <div className="flex flex-col">
+            {board.map((_, rIdx) => (
+              <div
+                key={rIdx}
+                className={`${labelRowSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+              >
+                {rIdx + 1}
+              </div>
+            ))}
+          </div>
+
+          {/* Bàn cờ chính */}
+          <div className={`bg-white/80 backdrop-blur-sm ${outerBorder}`}>
+            {board.map((row, rIdx) => (
+              <div key={rIdx} className="flex">
+                {row.map((cell, cIdx) => {
+                  const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
+                  let cellClass = `bg-white/60 ${gridBorder}`;
+                  let content: React.ReactNode = null;
+
+                  if (cell.state === "sunk") {
+                    cellClass = `bg-rose-600/85 ${gridBorder}`;
+                    content = (
+                      <span className="text-white font-black text-base md:text-xl leading-none">
+                        ✕
+                      </span>
+                    );
+                  } else if (cell.state === "hit") {
+                    cellClass = `bg-rose-500/80 ${gridBorder}`;
+                    content = (
+                      <div className="w-3/5 h-3/5 rounded-full bg-white shadow-inner border-2 border-rose-200" />
+                    );
+                  } else if (cell.state === "miss") {
+                    // Vòng tròn trắng giống ảnh mẫu
+                    cellClass = `bg-sky-50/70 ${gridBorder}`;
+                    content = (
+                      <div className="w-3/5 h-3/5 rounded-full bg-white border-[3px] border-slate-300 shadow-md" />
+                    );
+                  } else if (
+                    cell.state === "ship" &&
+                    (!isEnemy || phase === "gameover")
+                  ) {
+                    cellClass = `bg-sky-200/85 ${gridBorder}`;
+                  } else if (inPreview) {
+                    cellClass = isPreviewValid
+                      ? "bg-emerald-400/50 border-emerald-500"
+                      : "bg-rose-400/50 border-rose-500";
+                  } else if (
+                    isEnemy &&
+                    phase === "playing" &&
+                    turn === "player"
+                  ) {
+                    cellClass +=
+                      " hover:bg-sky-200/70 hover:border-sky-500 cursor-crosshair";
+                  }
+
+                  const visibleShips =
+                    !isEnemy || phase === "gameover"
+                      ? isEnemy
+                        ? botShips
+                        : playerShips
+                      : [];
+                  const shipStartingHere = visibleShips.find(
+                    (s) =>
+                      s.coordinates[0].row === rIdx &&
+                      s.coordinates[0].col === cIdx,
+                  );
+
+                  return (
+                    <button
+                      key={`${rIdx}-${cIdx}`}
+                      onMouseEnter={() =>
+                        !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
+                      }
+                      onClick={() => onCellClick?.(rIdx, cIdx)}
+                      className={`relative ${cellSize} border flex items-center justify-center transition-colors duration-75 ${cellClass}`}
+                    >
+                      {/* Vì đã bỏ gap-1 nên kích thước tàu vừa khít đúng size * 100% */}
+                      {shipStartingHere &&
+                        (() => {
+                          const shipOrientation =
+                            shipStartingHere.coordinates.length > 1 &&
+                            shipStartingHere.coordinates[0].row ===
+                              shipStartingHere.coordinates[1].row
+                              ? "horizontal"
+                              : "vertical";
+
+                          return (
+                            <div
+                              className="absolute top-0 left-0 pointer-events-none z-10 flex items-center justify-center"
+                              style={{
+                                width:
+                                  shipOrientation === "horizontal"
+                                    ? `${shipStartingHere.size * 100}%`
+                                    : "100%",
+                                height:
+                                  shipOrientation === "vertical"
+                                    ? `${shipStartingHere.size * 100}%`
+                                    : "100%",
+                              }}
+                            >
+                              <ShipSprite
+                                size={shipStartingHere.size}
+                                shipId={shipStartingHere.id}
+                                orientation={shipOrientation}
+                                isSunk={shipStartingHere.isSunk}
+                              />
+                            </div>
+                          );
+                        })()}
+
+                      <span className="relative z-20 flex items-center justify-center w-full h-full">
+                        {content}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
+    <main className="min-h-screen bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
+      {" "}
       <div className="text-center">
-        <h1 className="text-3xl font-bold tracking-wider text-sky-400">
+        <h1 className="text-3xl font-bold tracking-wider text-sky-700">
           BATTLESHIP
         </h1>
         <p
           className={`mt-1 text-sm md:text-base font-medium ${
             winner === "player"
-              ? "text-emerald-400"
+              ? "text-emerald-600"
               : winner === "bot"
-                ? "text-rose-400"
-                : "text-slate-300"
+                ? "text-rose-600"
+                : "text-slate-600"
           }`}
         >
           {statusMessage}
         </p>
         <Link
           href="/online"
-          className="inline-block mt-2 text-xs text-sky-400 hover:text-sky-300 underline"
+          className="inline-block mt-2 text-xs text-sky-700 hover:text-sky-500 underline"
         >
           Chơi Online với bạn bè →
         </Link>
       </div>
-
       {/* GIAI ĐOẠN 1: XẾP TÀU */}
       {phase === "setup" && (
         <div className="flex flex-col md:flex-row gap-6 items-start">
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl w-64 flex flex-col gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+          <div className="bg-white/90 border-sky-200 shadow-lg shadow-sky-200/60 p-5 rounded-xl w-64 flex flex-col gap-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">
               Hạm đội ({playerShips.length}/{FLEET.length})
             </h2>
 
@@ -461,12 +522,13 @@ export default function Home() {
 
             <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
               <button
-                onClick={() =>
+                onClick={() => {
+                  playRotateSound(); //
                   setOrientation((o) =>
                     o === "horizontal" ? "vertical" : "horizontal",
-                  )
-                }
-                className="flex-1 bg-slate-800 hover:bg-slate-700 py-2 rounded-lg text-sm font-medium transition"
+                  );
+                }}
+                className="flex-1 bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 py-2 rounded-lg text-sm font-medium transition"
               >
                 Xoay: {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
               </button>
@@ -498,18 +560,25 @@ export default function Home() {
           {renderBoard(playerBoard, false, handleSetupCellClick)}
         </div>
       )}
-
+      {/* GIAI ĐOẠN 2 & 3: CHIẾN ĐẤU & KẾT THÚC */}
       {/* GIAI ĐOẠN 2 & 3: CHIẾN ĐẤU & KẾT THÚC */}
       {phase !== "setup" && (
-        <div className="flex flex-col items-center gap-6">
-          <div className="flex flex-col lg:flex-row gap-6 items-center">
-            {renderBoard(playerBoard, false)}
-            {renderBoard(botBoard, true, handlePlayerShoot)}
+        <div className="flex flex-col items-center gap-6 w-full max-w-6xl">
+          <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start justify-center w-full">
+            {/* Bàn cờ nhỏ của mình ở góc trái */}
+            <div className="shrink-0">
+              {renderBoard(playerBoard, false, undefined, true)}
+            </div>
+
+            {/* Bàn cờ địch khổng lồ bên phải */}
+            <div className="shrink-0">
+              {renderBoard(botBoard, true, handlePlayerShoot, false)}
+            </div>
           </div>
 
           <button
             onClick={handleReset}
-            className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-sm font-medium transition"
+            className="px-6 py-2.5 bg-sky-700 hover:bg-sky-600 text-white border border-sky-800 rounded-lg text-sm font-semibold shadow-md transition"
           >
             Chơi ván mới
           </button>
