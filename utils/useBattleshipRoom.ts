@@ -17,7 +17,8 @@ export function useBattleshipRoom(
     sunkShip?: PlacedShip;
   }) => void,
   onOpponentReady: () => void,
-  onOpponentJoined: () => void, // 👈 Thêm mới
+  onOpponentJoined: () => void,
+  onOpponentForfeit: () => void, // 👈 Thêm callback khi đối thủ thoát/bỏ cuộc
 ) {
   const channelRef = useRef<RealtimeChannel | null>(null);
 
@@ -48,6 +49,9 @@ export function useBattleshipRoom(
       .on("broadcast", { event: "shot_result" }, ({ payload }) => {
         onReceiveResult(payload);
       })
+      .on("broadcast", { event: "forfeit" }, () => {
+        onOpponentForfeit();
+      })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           // Tự động báo cho người kia biết mình đã vào phòng
@@ -68,6 +72,7 @@ export function useBattleshipRoom(
     roomCode,
     onOpponentJoined,
     onOpponentReady,
+    onOpponentForfeit,
     onReceiveResult,
     onReceiveShot,
   ]);
@@ -111,5 +116,13 @@ export function useBattleshipRoom(
     });
   };
 
-  return { sendJoined, sendReady, sendShot, sendShotResult };
+  const sendForfeit = async () => {
+    await channelRef.current?.send({
+      type: "broadcast",
+      event: "forfeit",
+      payload: {},
+    });
+  };
+
+  return { sendJoined, sendReady, sendShot, sendShotResult, sendForfeit };
 }
