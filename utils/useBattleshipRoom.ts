@@ -5,7 +5,6 @@ import { supabase } from "@/utils/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
 import { PlacedShip } from "@/types/game";
 
-// (Tái sử dụng lại types & hàm fireShot, placeFleetRandomly như bên app/page.tsx)
 export function useBattleshipRoom(
   roomCode: string,
   onReceiveShot: (row: number, col: number) => void,
@@ -18,6 +17,7 @@ export function useBattleshipRoom(
     sunkShip?: PlacedShip;
   }) => void,
   onOpponentReady: () => void,
+  onOpponentJoined: () => void, // 👈 Thêm mới
 ) {
   const channelRef = useRef<RealtimeChannel | null>(null);
 
@@ -25,10 +25,13 @@ export function useBattleshipRoom(
     if (!roomCode) return;
 
     const channel = supabase.channel(`battleship-${roomCode}`, {
-      config: { broadcast: { self: false } }, // Không tự nhận lại tin mình gửi
+      config: { broadcast: { self: false } },
     });
 
     channel
+      .on("broadcast", { event: "join" }, () => {
+        onOpponentJoined();
+      })
       .on("broadcast", { event: "ready" }, () => {
         onOpponentReady();
       })
@@ -38,14 +41,37 @@ export function useBattleshipRoom(
       .on("broadcast", { event: "shot_result" }, ({ payload }) => {
         onReceiveResult(payload);
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          // Tự động báo cho người kia biết mình đã vào phòng
+          channel.send({
+            type: "broadcast",
+            event: "join",
+            payload: {},
+          });
+        }
+      });
 
     channelRef.current = channel;
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [roomCode, onOpponentReady, onReceiveResult, onReceiveShot]);
+  }, [
+    roomCode,
+    onOpponentJoined,
+    onOpponentReady,
+    onReceiveResult,
+    onReceiveShot,
+  ]);
+
+  const sendJoined = () => {
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "join",
+      payload: {},
+    });
+  };
 
   const sendReady = () => {
     channelRef.current?.send({
@@ -78,5 +104,5 @@ export function useBattleshipRoom(
     });
   };
 
-  return { sendReady, sendShot, sendShotResult };
+  return { sendJoined, sendReady, sendShot, sendShotResult };
 }

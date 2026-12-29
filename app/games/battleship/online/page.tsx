@@ -31,14 +31,46 @@ export default function OnlinePage() {
   const [isHost, setIsHost] = useState(false);
 
   // Giai đoạn & lượt chơi
+  // Giai đoạn & lượt chơi
   const [phase, setPhase] = useState<OnlinePhase>("lobby");
   const [myReady, setMyReady] = useState(false);
   const [opponentReady, setOpponentReady] = useState(false);
+  const [opponentJoined, setOpponentJoined] = useState(false);
   const [isMyTurn, setIsMyTurn] = useState(false);
   const [winner, setWinner] = useState<"me" | "opponent" | null>(null);
   const [statusMessage, setStatusMessage] = useState(
     "Tạo phòng mới hoặc nhập mã phòng để chơi cùng bạn bè",
   );
+
+  const handleOpponentJoined = useCallback(() => {
+    setOpponentJoined(true);
+    setStatusMessage("Đối thủ đã tham gia phòng! Hãy xếp hạm đội của bạn.");
+  }, []);
+  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold">
+    <span
+      className={`px-3 py-1 rounded-full border ${
+        opponentJoined
+          ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+          : "bg-slate-50 border-slate-300 text-slate-500"
+      }`}
+    >
+      {opponentJoined
+        ? "● Đối thủ đã tham gia"
+        : "○ Đang chờ đối thủ vào phòng..."}
+    </span>
+
+    {opponentReady && !myReady && (
+      <span className="px-3 py-1 rounded-full border bg-amber-50 border-amber-300 text-amber-700 animate-pulse">
+        ⏳ Đối thủ đã xếp thuyền xong, đang chờ bạn...
+      </span>
+    )}
+
+    {myReady && !opponentReady && (
+      <span className="px-3 py-1 rounded-full border bg-sky-50 border-sky-300 text-sky-700">
+        ✓ Bạn đã sẵn sàng, đang chờ đối thủ xếp thuyền...
+      </span>
+    )}
+  </div>;
 
   // Bàn cờ của mình & bàn cờ địch (đối thủ)
   const [myBoard, setMyBoard] = useState<BoardCell[][]>(() =>
@@ -183,6 +215,8 @@ export default function OnlinePage() {
           ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
           : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
       );
+    } else {
+      setStatusMessage("Đối thủ đã xếp thuyền xong, đang chờ bạn...");
     }
   }, []);
 
@@ -191,6 +225,7 @@ export default function OnlinePage() {
     handleReceiveShot,
     handleReceiveResult,
     handleOpponentReady,
+    handleOpponentJoined,
   );
 
   useEffect(() => {
@@ -609,123 +644,154 @@ export default function OnlinePage() {
 
       {/* GIAI ĐOẠN 2: XẾP TÀU */}
       {phase === "setup" && (
-        <div className="flex flex-col md:flex-row gap-6 items-start">
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl w-64 flex flex-col gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-              Hạm đội ({myShips.length}/{FLEET.length})
-            </h2>
-
-            {FLEET.map((ship) => {
-              const placed = isPlaced(ship.id);
-              const active = selectedShip?.id === ship.id;
-              return (
-                <button
-                  key={ship.id}
-                  disabled={placed || myReady}
-                  onClick={() => setSelectedShip(ship)}
-                  className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm transition ${
-                    placed
-                      ? "bg-slate-800/40 text-slate-600 line-through cursor-not-allowed"
-                      : active
-                        ? "bg-sky-600 text-white font-medium"
-                        : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                  }`}
-                >
-                  <span>{ship.name}</span>
-                  <span className="text-xs opacity-80">{ship.size} ô</span>
-                </button>
-              );
-            })}
-
-            <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
-              <button
-                type="button"
-                onClick={() => {
-                  playRotateSound();
-                  setOrientation((o) =>
-                    o === "horizontal" ? "vertical" : "horizontal",
-                  );
-                }}
-                className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-b-4 border-slate-700 bg-slate-800 px-3 py-2 text-left transition-all enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
-                  <span
-                    aria-hidden="true"
-                    className={`flex gap-0.5 transition-transform duration-300 motion-reduce:transition-none ${
-                      orientation === "vertical" ? "rotate-90" : ""
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-l-full bg-sky-400" />
-                    <span className="h-2 w-2 bg-sky-400" />
-                    <span className="h-2 w-2 rounded-r-full bg-sky-400" />
-                  </span>
-                </span>
-
-                <span className="min-w-0 flex-1 leading-tight">
-                  <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
-                    Xoay tàu
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-sky-300">
-                    {orientation === "horizontal" ? "Ngang" : "Dọc"}
-                    <svg
-                      role="img"
-                      aria-label="Chuột phải"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                      className="h-4 w-4 shrink-0 text-slate-400"
-                    >
-                      <rect x="5" y="2" width="14" height="20" rx="7" />
-                      <path d="M12 2v8M5 10h14" />
-                      <path d="M12 2a7 7 0 0 1 7 7v1h-7z" fill="currentColor" />
-                    </svg>
-                  </span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResetGame}
-                className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-5 w-5"
-                >
-                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                  <path d="M3 3v5h5" />
-                </svg>
-                <span className="text-xs font-medium">Đặt lại</span>
-              </button>
-            </div>
-            <button
-              disabled={myReady}
-              onClick={handleRandomize}
-              className="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm text-sky-300 transition"
+        <div className="flex flex-col items-center gap-5">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold">
+            <span
+              className={`px-3 py-1 rounded-full border ${
+                opponentJoined
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-slate-50 border-slate-300 text-slate-500"
+              }`}
             >
-              Xếp ngẫu nhiên
-            </button>
+              {opponentJoined
+                ? "● Đối thủ đã tham gia"
+                : "○ Đang chờ đối thủ vào phòng..."}
+            </span>
 
-            {myShips.length === FLEET.length && !myReady && (
-              <button
-                onClick={handleReady}
-                className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
-              >
-                Sẵn sàng chiến đấu!
-              </button>
+            {opponentReady && !myReady && (
+              <span className="px-3 py-1 rounded-full border bg-amber-50 border-amber-300 text-amber-700 animate-pulse">
+                ⏳ Đối thủ đã xếp thuyền xong, đang chờ bạn...
+              </span>
+            )}
+
+            {myReady && !opponentReady && (
+              <span className="px-3 py-1 rounded-full border bg-sky-50 border-sky-300 text-sky-700">
+                ✓ Bạn đã sẵn sàng, đang chờ đối thủ xếp thuyền...
+              </span>
             )}
           </div>
 
-          {renderBoard(myBoard, false, handleSetupCellClick)}
+          <div className="flex flex-col md:flex-row gap-6 items-start">
+            <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl w-64 flex flex-col gap-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                Hạm đội ({myShips.length}/{FLEET.length})
+              </h2>
+
+              {FLEET.map((ship) => {
+                const placed = isPlaced(ship.id);
+                const active = selectedShip?.id === ship.id;
+                return (
+                  <button
+                    key={ship.id}
+                    disabled={placed || myReady}
+                    onClick={() => setSelectedShip(ship)}
+                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm transition ${
+                      placed
+                        ? "bg-slate-800/40 text-slate-600 line-through cursor-not-allowed"
+                        : active
+                          ? "bg-sky-600 text-white font-medium"
+                          : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                    }`}
+                  >
+                    <span>{ship.name}</span>
+                    <span className="text-xs opacity-80">{ship.size} ô</span>
+                  </button>
+                );
+              })}
+
+              <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playRotateSound();
+                    setOrientation((o) =>
+                      o === "horizontal" ? "vertical" : "horizontal",
+                    );
+                  }}
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-b-4 border-slate-700 bg-slate-800 px-3 py-2 text-left transition-all enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
+                    <span
+                      aria-hidden="true"
+                      className={`flex gap-0.5 transition-transform duration-300 motion-reduce:transition-none ${
+                        orientation === "vertical" ? "rotate-90" : ""
+                      }`}
+                    >
+                      <span className="h-2 w-2 rounded-l-full bg-sky-400" />
+                      <span className="h-2 w-2 bg-sky-400" />
+                      <span className="h-2 w-2 rounded-r-full bg-sky-400" />
+                    </span>
+                  </span>
+
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
+                      Xoay tàu
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-sky-300">
+                      {orientation === "horizontal" ? "Ngang" : "Dọc"}
+                      <svg
+                        role="img"
+                        aria-label="Chuột phải"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                        className="h-4 w-4 shrink-0 text-slate-400"
+                      >
+                        <rect x="5" y="2" width="14" height="20" rx="7" />
+                        <path d="M12 2v8M5 10h14" />
+                        <path
+                          d="M12 2a7 7 0 0 1 7 7v1h-7z"
+                          fill="currentColor"
+                        />
+                      </svg>
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResetGame}
+                  className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-5 w-5"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                  <span className="text-xs font-medium">Đặt lại</span>
+                </button>
+              </div>
+              <button
+                disabled={myReady}
+                onClick={handleRandomize}
+                className="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm text-sky-300 transition"
+              >
+                Xếp ngẫu nhiên
+              </button>
+
+              {myShips.length === FLEET.length && !myReady && (
+                <button
+                  onClick={handleReady}
+                  className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
+                >
+                  Sẵn sàng chiến đấu!
+                </button>
+              )}
+            </div>
+
+            {renderBoard(myBoard, false, handleSetupCellClick)}
+          </div>
         </div>
       )}
 
