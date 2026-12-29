@@ -318,6 +318,15 @@ export default function OnlinePage() {
           : "border-slate-800"
       }`}
       onMouseLeave={() => !isEnemy && setHoveredCell(null)}
+      //
+      onContextMenu={(e) => {
+        if (phase === "setup" && !isEnemy) {
+          e.preventDefault(); // Chặn menu mặc định của trình duyệt
+          setOrientation((o) =>
+            o === "horizontal" ? "vertical" : "horizontal",
+          );
+        }
+      }}
     >
       <div className="flex items-center justify-between mb-3 px-1">
         <span className="text-xs font-bold uppercase tracking-wider text-slate-400">

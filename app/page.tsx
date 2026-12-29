@@ -1,5 +1,6 @@
 "use client";
 import { playShotSound } from "@/utils/sound";
+import { ShipSprite } from "@/components/ShipSprite";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -268,6 +269,15 @@ export default function Home() {
           : "border-slate-800"
       }`}
       onMouseLeave={() => !isEnemy && setHoveredCell(null)}
+      // 👇 THÊM ĐOẠN NÀY: Chuột phải để xoay tàu ngay trên bàn cờ
+      onContextMenu={(e) => {
+        if (phase === "setup" && !isEnemy) {
+          e.preventDefault(); // Chặn menu mặc định của trình duyệt
+          setOrientation((o) =>
+            o === "horizontal" ? "vertical" : "horizontal",
+          );
+        }
+      }}
     >
       <div className="flex items-center justify-between mb-3 px-1">
         <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -315,11 +325,6 @@ export default function Home() {
             } else if (cell.state === "miss") {
               cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
               content = "•";
-            } else if (
-              cell.state === "ship" &&
-              (!isEnemy || phase === "gameover")
-            ) {
-              cellClass = "bg-slate-400 border-slate-300";
             } else if (inPreview) {
               cellClass = isPreviewValid
                 ? "bg-emerald-500/60 border-emerald-400"
@@ -329,6 +334,18 @@ export default function Home() {
                 " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
             }
 
+            // Tìm con tàu bắt đầu tại ô này để vẽ hình ShipSprite kéo dài ra
+            const visibleShips =
+              !isEnemy || phase === "gameover"
+                ? isEnemy
+                  ? botShips
+                  : playerShips
+                : [];
+            const shipStartingHere = visibleShips.find(
+              (s) =>
+                s.coordinates[0].row === rIdx && s.coordinates[0].col === cIdx,
+            );
+
             return (
               <button
                 key={`${rIdx}-${cIdx}`}
@@ -336,9 +353,41 @@ export default function Home() {
                   !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
                 }
                 onClick={() => onCellClick?.(rIdx, cIdx)}
-                className={`w-7 h-7 md:w-9 md:h-9 border rounded-sm flex items-center justify-center text-xs font-bold transition-colors duration-75 ${cellClass}`}
+                className={`relative w-7 h-7 md:w-9 md:h-9 border rounded-sm flex items-center justify-center text-xs font-bold transition-colors duration-75 ${cellClass}`}
               >
-                {content}
+                {shipStartingHere &&
+                  (() => {
+                    const shipOrientation =
+                      shipStartingHere.coordinates.length > 1 &&
+                      shipStartingHere.coordinates[0].row ===
+                        shipStartingHere.coordinates[1].row
+                        ? "horizontal"
+                        : "vertical";
+
+                    return (
+                      <div
+                        className="absolute top-0 left-0 pointer-events-none z-10 flex items-center justify-center"
+                        style={{
+                          width:
+                            shipOrientation === "horizontal"
+                              ? `calc(${shipStartingHere.size * 100}% + ${(shipStartingHere.size - 1) * 4}px)`
+                              : "100%",
+                          height:
+                            shipOrientation === "vertical"
+                              ? `calc(${shipStartingHere.size * 100}% + ${(shipStartingHere.size - 1) * 4}px)`
+                              : "100%",
+                        }}
+                      >
+                        <ShipSprite
+                          size={shipStartingHere.size}
+                          orientation={shipOrientation}
+                          isSunk={shipStartingHere.isSunk}
+                        />
+                      </div>
+                    );
+                  })()}
+
+                <span className="relative z-20">{content}</span>
               </button>
             );
           })}
