@@ -45,7 +45,7 @@ export function Footer() {
 
         {/* Dòng bản quyền dưới cùng */}
         <div className="mt-8 pt-5 border-t border-sky-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} Kho Game Mini by Tuấn Phát.</p>
+          <p>© 2026 Kho Game Mini by Tuấn Phát.</p>
           <p>Phiên bản 1.0</p>
         </div>
       </div>
