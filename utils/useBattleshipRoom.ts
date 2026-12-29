@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { supabase } from "@/utils/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
+import { PlacedShip } from "@/types/game";
 
 // (Tái sử dụng lại types & hàm fireShot, placeFleetRandomly như bên app/page.tsx)
 export function useBattleshipRoom(
@@ -14,6 +15,7 @@ export function useBattleshipRoom(
     result: "hit" | "miss" | "sunk";
     sunkShipName?: string;
     isGameOver?: boolean;
+    sunkShip?: PlacedShip;
   }) => void,
   onOpponentReady: () => void,
 ) {
@@ -67,11 +69,12 @@ export function useBattleshipRoom(
     result: "hit" | "miss" | "sunk",
     sunkShipName?: string,
     isGameOver?: boolean,
+    sunkShip?: PlacedShip,
   ) => {
     channelRef.current?.send({
       type: "broadcast",
       event: "shot_result",
-      payload: { row, col, result, sunkShipName, isGameOver },
+      payload: { row, col, result, sunkShipName, isGameOver, sunkShip },
     });
   };
 

@@ -358,7 +358,7 @@ export default function Home() {
                   let cellClass = `bg-white/60 ${gridBorder}`;
                   let content: React.ReactNode = null;
                   if (cell.state === "sunk") {
-                    cellClass = `bg-rose-100/50 ${gridBorder}`;
+                    cellClass = `bg-rose-100/40 ${gridBorder}`;
                     content = (
                       <span className="text-red-600 font-black text-lg md:text-2xl leading-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]">
                         ✕

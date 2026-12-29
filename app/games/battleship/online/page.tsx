@@ -48,6 +48,7 @@ export default function OnlinePage() {
   const [enemyBoard, setEnemyBoard] = useState<BoardCell[][]>(() =>
     createEmptyBoard(),
   );
+  const [sunkEnemyShips, setSunkEnemyShips] = useState<PlacedShip[]>([]);
   const [enemySunkCount, setEnemySunkCount] = useState(0);
 
   // Trạng thái xếp tàu
@@ -128,6 +129,7 @@ export default function OnlinePage() {
       result: "hit" | "miss" | "sunk";
       sunkShipName?: string;
       isGameOver?: boolean;
+      sunkShip?: PlacedShip;
     }) => {
       playShotSound(data.result);
 
@@ -139,6 +141,12 @@ export default function OnlinePage() {
 
       if (data.result === "sunk") {
         setEnemySunkCount((c) => c + 1);
+      }
+      if (data.sunkShip) {
+        const newShip = data.sunkShip;
+        setSunkEnemyShips((prev) =>
+          prev.some((s) => s.id === newShip.id) ? prev : [...prev, newShip],
+        );
       }
 
       if (data.isGameOver) {
@@ -283,6 +291,7 @@ export default function OnlinePage() {
     setOpponentReady(false);
     setWinner(null);
     setPhase("setup");
+    setSunkEnemyShips([]);
     setStatusMessage(`Phòng ${roomCode}: Xếp lại tàu cho ván mới.`);
   };
 
@@ -406,7 +415,7 @@ export default function OnlinePage() {
                   let content: React.ReactNode = null;
 
                   if (cell.state === "sunk") {
-                    cellClass = `bg-rose-100/50 ${gridBorder}`;
+                    cellClass = `bg-rose-100/40 ${gridBorder}`;
                     content = (
                       <span className="text-red-600 font-black text-lg md:text-2xl leading-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]">
                         ✕
@@ -433,7 +442,7 @@ export default function OnlinePage() {
                       " hover:bg-sky-200/70 hover:border-sky-500 cursor-crosshair";
                   }
 
-                  const visibleShips = !isEnemy ? myShips : [];
+                  const visibleShips = !isEnemy ? myShips : sunkEnemyShips;
                   // Chỉ hiện tàu địch đã bị đánh chìm
 
                   const shipStartingHere = visibleShips.find(
