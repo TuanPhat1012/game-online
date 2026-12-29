@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { supabase } from "@/utils/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -43,7 +43,7 @@ export function useBattleshipRoom(
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [roomCode]);
+  }, [roomCode, onOpponentReady, onReceiveResult, onReceiveShot]);
 
   const sendReady = () => {
     channelRef.current?.send({

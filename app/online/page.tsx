@@ -63,6 +63,15 @@ export default function OnlinePage() {
     myShipsRef.current = myShips;
   }, [myBoard, myShips]);
 
+  // 👇 DÁN NGAY TẠI ĐÂY
+  const myReadyRef = useRef(myReady);
+  const isHostRef = useRef(isHost);
+  useEffect(() => {
+    myReadyRef.current = myReady;
+    isHostRef.current = isHost;
+  }, [myReady, isHost]);
+  // 👆 KẾT THÚC ĐOẠN DÁN
+
   const sendShotResultRef = useRef<
     | ((
         row: number,
@@ -158,6 +167,15 @@ export default function OnlinePage() {
   // Callback khi đối thủ bấm "Sẵn sàng"
   const handleOpponentReady = useCallback(() => {
     setOpponentReady(true);
+    if (myReadyRef.current) {
+      setPhase("playing");
+      setIsMyTurn(isHostRef.current);
+      setStatusMessage(
+        isHostRef.current
+          ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
+          : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
+      );
+    }
   }, []);
 
   const { sendReady, sendShot, sendShotResult } = useBattleshipRoom(
@@ -172,17 +190,6 @@ export default function OnlinePage() {
   }, [sendShotResult]);
 
   // Tự bắt đầu trận đấu khi cả 2 đều Ready
-  useEffect(() => {
-    if (phase === "setup" && myReady && opponentReady) {
-      setPhase("playing");
-      setIsMyTurn(isHost);
-      setStatusMessage(
-        isHost
-          ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
-          : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
-      );
-    }
-  }, [phase, myReady, opponentReady, isHost]);
 
   // Tạo phòng mới với mã 6 ký tự
   const handleCreateRoom = () => {
@@ -240,11 +247,17 @@ export default function OnlinePage() {
     if (myShips.length !== FLEET.length) return;
     setMyReady(true);
     sendReady();
-    setStatusMessage(
-      opponentReady
-        ? "Cả 2 đã sẵn sàng! Đang bắt đầu..."
-        : "Đã sẵn sàng! Chờ đối thủ xếp tàu xong...",
-    );
+    if (opponentReady) {
+      setPhase("playing");
+      setIsMyTurn(isHost);
+      setStatusMessage(
+        isHost
+          ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
+          : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
+      );
+    } else {
+      setStatusMessage("Đã sẵn sàng! Chờ đối thủ xếp tàu xong...");
+    }
   };
 
   const handleShoot = (row: number, col: number) => {
