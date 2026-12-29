@@ -3,7 +3,6 @@ import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   BoardCell,
   Coordinate,
@@ -21,6 +20,32 @@ import {
   placeShipOnBoard,
 } from "@/utils/gameLogic";
 import { useBattleshipRoom } from "@/utils/useBattleshipRoom";
+const CLOSED_ROOMS_KEY = "closed_battleship_rooms";
+
+const getClosedRooms = (): string[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(CLOSED_ROOMS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+};
+
+const markRoomClosed = (code: string) => {
+  if (!code || typeof window === "undefined") return;
+  try {
+    const list = getClosedRooms();
+    if (!list.includes(code)) {
+      localStorage.setItem(
+        CLOSED_ROOMS_KEY,
+        JSON.stringify([...list.slice(-30), code]),
+      );
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+};
 
 const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 type OnlinePhase = "lobby" | "setup" | "playing" | "gameover";
@@ -45,8 +70,6 @@ export default function OnlinePage() {
   const [isHost, setIsHost] = useState(false);
 
   // Giai đoạn & lượt chơi
-  // Giai đoạn & lượt chơi
-  const router = useRouter();
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [opponentLeftWin, setOpponentLeftWin] = useState(false);
   const [phase, setPhase] = useState<OnlinePhase>("lobby");
@@ -58,36 +81,31 @@ export default function OnlinePage() {
   const [statusMessage, setStatusMessage] = useState(
     "Tạo phòng mới hoặc nhập mã phòng để chơi cùng bạn bè",
   );
+  const [opponentLeftNotice, setOpponentLeftNotice] = useState(false);
 
-  const handleOpponentJoined = useCallback(() => {
-    setOpponentJoined(true);
-    setStatusMessage("Đối thủ đã tham gia phòng! Hãy xếp hạm đội của bạn.");
+  const phaseRef = useRef(phase);
+  const roomCodeRef = useRef(roomCode);
+  const forfeitHandledRef = useRef(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+    roomCodeRef.current = roomCode;
+  }, [phase, roomCode]);
+
+  // Luôn reset sạch về lobby khi mới mở trang Online
+  useEffect(() => {
+    forfeitHandledRef.current = false;
+    if (window.location.search) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
   }, []);
-  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold">
-    <span
-      className={`px-3 py-1 rounded-full border ${
-        opponentJoined
-          ? "bg-emerald-50 border-emerald-300 text-emerald-700"
-          : "bg-slate-50 border-slate-300 text-slate-500"
-      }`}
-    >
-      {opponentJoined
-        ? "● Đối thủ đã tham gia"
-        : "○ Đang chờ đối thủ vào phòng..."}
-    </span>
-
-    {opponentReady && !myReady && (
-      <span className="px-3 py-1 rounded-full border bg-amber-50 border-amber-300 text-amber-700 animate-pulse">
-        ⏳ Đối thủ đã xếp thuyền xong, đang chờ bạn...
-      </span>
-    )}
-
-    {myReady && !opponentReady && (
-      <span className="px-3 py-1 rounded-full border bg-sky-50 border-sky-300 text-sky-700">
-        ✓ Bạn đã sẵn sàng, đang chờ đối thủ xếp thuyền...
-      </span>
-    )}
-  </div>;
 
   // Bàn cờ của mình & bàn cờ địch (đối thủ)
   const [myBoard, setMyBoard] = useState<BoardCell[][]>(() =>
@@ -237,33 +255,82 @@ export default function OnlinePage() {
     }
   }, []);
 
-  const handleOpponentForfeit = useCallback(() => {
-    setOpponentLeftWin(true);
-    // Hiện thông báo thắng rồi tự quay về trang chủ sau 2.5 giây
-    setTimeout(() => {
-      router.push("/");
-    }, 2500);
-  }, [router]);
+  const handleOpponentJoined = useCallback(() => {
+    setOpponentJoined(true);
+    setOpponentLeftNotice(false);
+    if (phaseRef.current === "setup" || phaseRef.current === "lobby") {
+      setStatusMessage(
+        "Cả 2 người chơi đã vào phòng! Hãy xếp tàu và bấm Sẵn sàng.",
+      );
+    }
+  }, []);
 
-  const { sendReady, sendShot, sendShotResult, sendForfeit } =
-    useBattleshipRoom(
-      roomCode,
-      handleReceiveShot,
-      handleReceiveResult,
-      handleOpponentReady,
-      handleOpponentJoined,
-      handleOpponentForfeit,
-    );
+  const handleOpponentLeft = useCallback(() => {
+    // Nếu đối thủ đã bấm Đồng ý thoát (xử thua) thì giữ popup chiến thắng
+    if (forfeitHandledRef.current || phaseRef.current === "gameover") return;
+
+    setOpponentLeftNotice(true);
+    if (phaseRef.current === "setup") {
+      setOpponentJoined(false);
+      setOpponentReady(false);
+      setStatusMessage(
+        "Đối thủ đã out, vui lòng chờ người chơi khác vào phòng...",
+      );
+    } else if (phaseRef.current === "playing") {
+      setStatusMessage("Đối thủ đã out, vui lòng chờ...");
+    }
+  }, []);
+
+  const handleOpponentForfeit = useCallback(() => {
+    if (forfeitHandledRef.current) return;
+    forfeitHandledRef.current = true;
+    markRoomClosed(roomCodeRef.current);
+    setRoomCode(""); // Ngắt ngay kết nối channel phòng cũ
+    setOpponentLeftNotice(false);
+    setOpponentLeftWin(true);
+    setStatusMessage("Đối thủ đã out — Bạn đã chiến thắng! Đang đóng phòng...");
+
+    redirectTimerRef.current = setTimeout(() => {
+      window.location.assign("/");
+    }, 3000);
+  }, []);
+
+  const {
+    sendReady,
+    sendShot,
+    sendShotResult,
+    sendForfeit,
+    sendLeave,
+    leaveRoom,
+  } = useBattleshipRoom(
+    roomCode,
+    handleReceiveShot,
+    handleReceiveResult,
+    handleOpponentReady,
+    handleOpponentJoined,
+    handleOpponentForfeit,
+    handleOpponentLeft,
+  );
 
   useEffect(() => {
     sendShotResultRef.current = sendShotResult;
   }, [sendShotResult]);
 
-  // Tự bắt đầu trận đấu khi cả 2 đều Ready
-
   // Tạo phòng mới với mã 6 ký tự
   const handleCreateRoom = () => {
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const closed = getClosedRooms();
+    let code = "";
+    do {
+      code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    } while (closed.includes(code));
+
+    forfeitHandledRef.current = false;
+    setOpponentLeftNotice(false);
+    setOpponentLeftWin(false);
+    setOpponentJoined(false);
+    setOpponentReady(false);
+    setMyReady(false);
+    setWinner(null);
     setRoomCode(code);
     setIsHost(true);
     setPhase("setup");
@@ -271,28 +338,65 @@ export default function OnlinePage() {
       `Đã tạo phòng ${code}! Gửi mã này cho bạn bè rồi xếp tàu.`,
     );
   };
-  const handleClickReturn = () => {
-    if (phase === "playing") {
+  const handleClickReturn = async () => {
+    if (phase === "playing" && !winner) {
       setShowExitConfirm(true);
       return;
     }
-    router.push("/");
-  };
 
+    if (phase === "setup") {
+      await sendLeave();
+      await new Promise((r) => setTimeout(r, 120));
+      await leaveRoom();
+      setRoomCode("");
+      window.location.assign("/");
+      return;
+    }
+
+    if (phase === "gameover" && roomCode) {
+      markRoomClosed(roomCode);
+      await leaveRoom();
+      setRoomCode("");
+    }
+
+    window.location.assign("/");
+  };
   const handleConfirmExit = async () => {
     setShowExitConfirm(false);
+    forfeitHandledRef.current = true;
+    if (roomCode) markRoomClosed(roomCode);
     await sendForfeit();
     await new Promise((r) => setTimeout(r, 150));
-    router.push("/");
+    await leaveRoom();
+    setRoomCode("");
+    window.location.assign("/");
   };
   // Tham gia phòng bằng mã
   const handleJoinRoom = () => {
     const clean = roomInput.trim().toUpperCase();
-    if (!clean) return;
+    if (!clean) {
+      setStatusMessage("Vui lòng nhập mã phòng!");
+      return;
+    }
+    if (getClosedRooms().includes(clean)) {
+      setStatusMessage(
+        `Phòng ${clean} đã kết thúc. Vui lòng tạo hoặc nhập mã phòng mới!`,
+      );
+      setRoomInput("");
+      return;
+    }
+
+    forfeitHandledRef.current = false;
+    setOpponentLeftNotice(false);
+    setOpponentLeftWin(false);
+    setOpponentJoined(false);
+    setOpponentReady(false);
+    setMyReady(false);
+    setWinner(null);
     setRoomCode(clean);
     setIsHost(false);
     setPhase("setup");
-    setStatusMessage(`Đã vào phòng ${clean}! Hãy xếp tàu và bấm Sẵn sàng.`);
+    setStatusMessage(`Đang vào phòng ${clean}...`);
   };
 
   const isPlaced = (shipId: string) => myShips.some((s) => s.id === shipId);
@@ -615,6 +719,28 @@ export default function OnlinePage() {
 
   return (
     <main className="min-h-screen bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
+      <div className="mb-4 flex w-full max-w-5xl items-center justify-between">
+        <button
+          onClick={handleClickReturn}
+          className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition ${
+            phase === "playing" && !winner
+              ? "bg-red-600 hover:bg-red-500"
+              : "bg-slate-700 hover:bg-slate-600"
+          }`}
+        >
+          {phase === "lobby"
+            ? "← Quay lại"
+            : phase === "gameover"
+              ? "← Quay về"
+              : "← Rời trận"}
+        </button>
+
+        {roomCode && phase !== "lobby" && (
+          <span className="rounded-lg bg-sky-100 px-3 py-1 font-mono text-sm font-bold text-sky-800">
+            Phòng: {roomCode}
+          </span>
+        )}
+      </div>
       <div className="text-center">
         <div className="flex items-center justify-center gap-3">
           <h1 className="text-3xl font-bold tracking-wider text-sky-700">
@@ -622,47 +748,39 @@ export default function OnlinePage() {
           </h1>
           {roomCode && (
             <button
-              onClick={() => navigator.clipboard.writeText(roomCode)}
-              title="Nhấn để copy mã phòng"
-              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md text-xs font-mono text-amber-300 transition"
+              type="button"
+              onClick={handleCopyRoomCode}
+              title="Copy mã phòng"
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold tracking-wider transition cursor-pointer"
             >
-              {roomCode && (
-                <button
-                  type="button"
-                  onClick={handleCopyRoomCode}
-                  title="Copy mã phòng"
-                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold tracking-wider transition cursor-pointer"
+              <span>Phòng: {roomCode}</span>
+              {copied ? (
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-3.5 h-3.5 text-emerald-400"
                 >
-                  <span>Phòng: {roomCode}</span>
-                  {copied ? (
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="w-3.5 h-3.5 text-emerald-400"
-                    >
-                      <path d="M20 6 9 17l-5-5" />
-                    </svg>
-                  ) : (
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="w-3.5 h-3.5 text-slate-300"
-                    >
-                      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                    </svg>
-                  )}
-                </button>
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              ) : (
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-3.5 h-3.5 text-slate-300"
+                >
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                </svg>
               )}
             </button>
           )}
@@ -679,6 +797,17 @@ export default function OnlinePage() {
           {statusMessage}
         </p>
       </div>
+      {opponentLeftNotice && !opponentLeftWin && (
+        <div className="mb-3 flex w-full max-w-xl items-center justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">
+          <span>Đối thủ đã out, vui lòng chờ...</span>
+          <button
+            onClick={handleClickReturn}
+            className="shrink-0 rounded bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-500"
+          >
+            Rời phòng
+          </button>
+        </div>
+      )}
 
       {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
       {phase === "lobby" && (
@@ -955,7 +1084,11 @@ export default function OnlinePage() {
               Đối thủ đã out khỏi trận đấu. Đang quay về trang chủ...
             </p>
             <button
-              onClick={() => router.push("/")}
+              onClick={() => {
+                if (redirectTimerRef.current)
+                  clearTimeout(redirectTimerRef.current);
+                window.location.assign("/");
+              }}
               className="mt-5 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold hover:bg-emerald-500"
             >
               Về trang chủ ngay
