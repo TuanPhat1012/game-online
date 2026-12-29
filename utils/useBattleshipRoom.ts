@@ -74,8 +74,10 @@ export function useBattleshipRoom(
   onOpponentReady: () => void,
   onOpponentJoined: () => void,
   onOpponentForfeit: () => void,
-  onOpponentLeft?: () => void,
-  onOpponentRematch?: () => void,
+  onOpponentLeft?: (wasHost: boolean) => void,
+  onOpponentRematchRequest?: () => void,
+  onOpponentRematchAccept?: () => void,
+  onOpponentRematchDecline?: () => void,
   onRoomNotFound?: () => void,
   isHost: boolean = false,
 ) {
@@ -92,7 +94,9 @@ export function useBattleshipRoom(
   const onOpponentJoinedRef = useRef(onOpponentJoined);
   const onOpponentForfeitRef = useRef(onOpponentForfeit);
   const onOpponentLeftRef = useRef(onOpponentLeft);
-  const onOpponentRematchRef = useRef(onOpponentRematch);
+  const onOpponentRematchRequestRef = useRef(onOpponentRematchRequest);
+  const onOpponentRematchAcceptRef = useRef(onOpponentRematchAccept);
+  const onOpponentRematchDeclineRef = useRef(onOpponentRematchDecline);
   const onRoomNotFoundRef = useRef(onRoomNotFound);
 
   useEffect(() => {
@@ -102,7 +106,9 @@ export function useBattleshipRoom(
     onOpponentJoinedRef.current = onOpponentJoined;
     onOpponentForfeitRef.current = onOpponentForfeit;
     onOpponentLeftRef.current = onOpponentLeft;
-    onOpponentRematchRef.current = onOpponentRematch;
+    onOpponentRematchRequestRef.current = onOpponentRematchRequest;
+    onOpponentRematchAcceptRef.current = onOpponentRematchAccept;
+    onOpponentRematchDeclineRef.current = onOpponentRematchDecline;
     onRoomNotFoundRef.current = onRoomNotFound;
   });
 
@@ -148,14 +154,20 @@ export function useBattleshipRoom(
       .on("broadcast", { event: "shot_result" }, ({ payload }) => {
         if (isValidShotResult(payload)) onReceiveResultRef.current(payload);
       })
-      .on("broadcast", { event: "rematch" }, () => {
-        onOpponentRematchRef.current?.();
+      .on("broadcast", { event: "rematch_request" }, () => {
+        onOpponentRematchRequestRef.current?.();
+      })
+      .on("broadcast", { event: "rematch_accept" }, () => {
+        onOpponentRematchAcceptRef.current?.();
+      })
+      .on("broadcast", { event: "rematch_decline" }, () => {
+        onOpponentRematchDeclineRef.current?.();
       })
       .on("broadcast", { event: "forfeit" }, () => {
         onOpponentForfeitRef.current();
       })
-      .on("broadcast", { event: "leave" }, () => {
-        onOpponentLeftRef.current?.();
+      .on("broadcast", { event: "leave" }, ({ payload }) => {
+        onOpponentLeftRef.current?.(payload?.isHost === true);
       })
       .on("presence", { event: "join" }, ({ key }) => {
         if (key && key !== myId) {
@@ -164,11 +176,25 @@ export function useBattleshipRoom(
             clearTimeout(pendingLeave);
             presenceLeaveTimers.delete(key);
           }
+          const hostPresent = channel
+            .presenceState()[key]
+            ?.some(
+              (presence) =>
+                "is_host" in presence && presence.is_host === true,
+            );
+          if (hostPresent && roomCheckTimerRef.current) {
+            clearTimeout(roomCheckTimerRef.current);
+            roomCheckTimerRef.current = null;
+          }
           onOpponentJoinedRef.current();
         }
       })
-      .on("presence", { event: "leave" }, ({ key }) => {
+      .on("presence", { event: "leave" }, ({ key, leftPresences }) => {
         if (key && key !== myId) {
+          const wasHost = leftPresences.some(
+            (presence) =>
+              "is_host" in presence && presence.is_host === true,
+          );
           const previousTimer = presenceLeaveTimers.get(key);
           if (previousTimer) clearTimeout(previousTimer);
           const timer = setTimeout(() => {
@@ -177,15 +203,23 @@ export function useBattleshipRoom(
               ([presenceKey, presences]) =>
                 presenceKey === key && presences.length > 0,
             );
-            if (!stillPresent) onOpponentLeftRef.current?.();
+            if (!stillPresent) onOpponentLeftRef.current?.(wasHost);
           }, 400);
           presenceLeaveTimers.set(key, timer);
         }
       })
       .on("presence", { event: "sync" }, () => {
-        const othersPresent = Object.keys(channel.presenceState()).some(
-          (key) => key !== myId,
+        const presenceState = channel.presenceState();
+        const hostPresent = Object.values(presenceState).some((presences) =>
+          presences.some(
+            (presence) => "is_host" in presence && presence.is_host === true,
+          ),
         );
+        if (hostPresent && roomCheckTimerRef.current) {
+          clearTimeout(roomCheckTimerRef.current);
+          roomCheckTimerRef.current = null;
+        }
+        const othersPresent = Object.keys(presenceState).some((key) => key !== myId);
         if (othersPresent) onOpponentJoinedRef.current();
       })
       .subscribe(async (status) => {
@@ -199,6 +233,7 @@ export function useBattleshipRoom(
 
           if (!isHost) {
             roomCheckTimerRef.current = setTimeout(() => {
+              roomCheckTimerRef.current = null;
               const hostPresent = Object.values(channel.presenceState()).some(
                 (presences) =>
                   presences.some(
@@ -270,10 +305,26 @@ export function useBattleshipRoom(
     [],
   );
 
-  const sendRematch = useCallback(() => {
+  const sendRematchRequest = useCallback(() => {
     channelRef.current?.send({
       type: "broadcast",
-      event: "rematch",
+      event: "rematch_request",
+      payload: {},
+    });
+  }, []);
+
+  const sendRematchAccept = useCallback(() => {
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "rematch_accept",
+      payload: {},
+    });
+  }, []);
+
+  const sendRematchDecline = useCallback(() => {
+    channelRef.current?.send({
+      type: "broadcast",
+      event: "rematch_decline",
       payload: {},
     });
   }, []);
@@ -286,11 +337,11 @@ export function useBattleshipRoom(
     });
   }, []);
 
-  const sendLeave = useCallback(async () => {
+  const sendLeave = useCallback(async (isHost = false) => {
     await channelRef.current?.send({
       type: "broadcast",
       event: "leave",
-      payload: {},
+      payload: { isHost },
     });
   }, []);
 
@@ -311,7 +362,9 @@ export function useBattleshipRoom(
     sendReady,
     sendShot,
     sendShotResult,
-    sendRematch,
+    sendRematchRequest,
+    sendRematchAccept,
+    sendRematchDecline,
     sendForfeit,
     sendLeave,
     leaveRoom,

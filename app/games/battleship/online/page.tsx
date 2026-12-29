@@ -85,6 +85,9 @@ export default function OnlinePage() {
   // Giai đoạn & lượt chơi
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [opponentLeftWin, setOpponentLeftWin] = useState(false);
+  const [showOpponentDisconnectedDialog, setShowOpponentDisconnectedDialog] =
+    useState(false);
+  const [hostLeftSetup, setHostLeftSetup] = useState(false);
   const [phase, setPhase] = useState<OnlinePhase>("lobby");
   const [myReady, setMyReady] = useState(false);
   const [opponentReady, setOpponentReady] = useState(false);
@@ -95,10 +98,15 @@ export default function OnlinePage() {
     "Tạo phòng mới hoặc nhập mã phòng để chơi cùng bạn bè",
   );
   const [opponentLeftNotice, setOpponentLeftNotice] = useState(false);
+  const [myRematchRequested, setMyRematchRequested] = useState(false);
+  const [opponentRematchRequested, setOpponentRematchRequested] =
+    useState(false);
+  const [rematchUnavailable, setRematchUnavailable] = useState(false);
 
   const phaseRef = useRef(phase);
   const roomCodeRef = useRef(roomCode);
   const forfeitHandledRef = useRef(false);
+  const myRematchRequestedRef = useRef(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readyRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const processedShotResultsRef = useRef(new Set<string>());
@@ -337,6 +345,8 @@ export default function OnlinePage() {
   const handleOpponentJoined = useCallback(() => {
     setOpponentJoined(true);
     setOpponentLeftNotice(false);
+    setHostLeftSetup(false);
+    setShowOpponentDisconnectedDialog(false);
     if (phaseRef.current === "playing") {
       setStatusMessage(
         isMyTurnRef.current
@@ -359,26 +369,34 @@ export default function OnlinePage() {
     }
   }, []);
 
-  const handleOpponentLeft = useCallback(() => {
-    // Nếu đối thủ đã bấm Đồng ý thoát (xử thua) thì giữ popup chiến thắng
+  const handleOpponentLeft = useCallback((wasHost: boolean) => {
     if (forfeitHandledRef.current) return;
 
     setOpponentLeftNotice(true);
     setOpponentJoined(false);
     if (phaseRef.current === "setup") {
       setOpponentReady(false);
+      setHostLeftSetup(wasHost);
       setStatusMessage(
-        "Đối thủ đã out, vui lòng chờ người chơi khác vào phòng...",
+        wasHost
+          ? "Chủ phòng đã rời phòng."
+          : "Đối thủ đã rời phòng. Đang chờ người chơi khác...",
       );
     } else if (phaseRef.current === "playing") {
-      setStatusMessage("Đối thủ đã out, vui lòng chờ...");
+      setShowExitConfirm(false);
+      setShowOpponentDisconnectedDialog(true);
+      setStatusMessage("Trận đấu tạm dừng cho đến khi đối thủ kết nối lại.");
     } else if (phaseRef.current === "gameover") {
-      setOpponentJoined(false);
+      myRematchRequestedRef.current = false;
+      setMyRematchRequested(false);
+      setOpponentRematchRequested(false);
+      setRematchUnavailable(true);
+      setStatusMessage("Đối thủ đã rời phòng");
     }
   }, []);
 
   const handleOpponentForfeit = useCallback(() => {
-    if (forfeitHandledRef.current) return;
+    if (forfeitHandledRef.current || phaseRef.current !== "playing") return;
     forfeitHandledRef.current = true;
     markRoomClosed(roomCodeRef.current);
     setRoomCode(""); // Ngắt ngay kết nối channel phòng cũ
@@ -387,7 +405,10 @@ export default function OnlinePage() {
     setPhase("gameover");
     setWinner("me");
     setOpponentLeftNotice(false);
+    setShowExitConfirm(false);
+    setShowOpponentDisconnectedDialog(false);
     setOpponentLeftWin(true);
+    setRematchUnavailable(true);
     setStatusMessage("Đối thủ đã out — Bạn đã chiến thắng! Đang đóng phòng...");
 
     redirectTimerRef.current = setTimeout(() => {
@@ -395,7 +416,7 @@ export default function OnlinePage() {
     }, 3000);
   }, []);
 
-  const handleOpponentRematch = useCallback(() => {
+  const startRematch = useCallback((message: string) => {
     if (phaseRef.current !== "gameover") return;
     const emptyBoard = createEmptyBoard();
     unmarkRoomClosed(roomCodeRef.current);
@@ -419,9 +440,39 @@ export default function OnlinePage() {
     setWinner(null);
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
+    setShowOpponentDisconnectedDialog(false);
+    setHostLeftSetup(false);
     forfeitHandledRef.current = false;
+    myRematchRequestedRef.current = false;
+    setMyRematchRequested(false);
+    setOpponentRematchRequested(false);
+    setRematchUnavailable(false);
     setPhase("setup");
-    setStatusMessage("Đối thủ muốn chơi lại. Hãy xếp tàu và bấm Sẵn sàng.");
+    setStatusMessage(message);
+  }, []);
+
+  const handleOpponentRematchRequest = useCallback(() => {
+    if (phaseRef.current !== "gameover" || rematchUnavailable) return;
+    if (myRematchRequestedRef.current) {
+      startRematch("Hai bên đã đồng ý chơi lại. Hãy xếp tàu.");
+      return;
+    }
+    setOpponentRematchRequested(true);
+    setStatusMessage("Đối thủ muốn chơi lại. Bạn có đồng ý không?");
+  }, [rematchUnavailable, startRematch]);
+
+  const handleOpponentRematchAccept = useCallback(() => {
+    if (phaseRef.current !== "gameover" || !myRematchRequestedRef.current) return;
+    startRematch("Đối thủ đã đồng ý. Hãy xếp tàu cho ván mới.");
+  }, [startRematch]);
+
+  const handleOpponentRematchDecline = useCallback(() => {
+    if (phaseRef.current !== "gameover") return;
+    myRematchRequestedRef.current = false;
+    setMyRematchRequested(false);
+    setOpponentRematchRequested(false);
+    setRematchUnavailable(true);
+    setStatusMessage("Đối thủ đã từ chối chơi lại");
   }, []);
 
   const handleRoomNotFound = useCallback(() => {
@@ -436,7 +487,9 @@ export default function OnlinePage() {
     sendReady,
     sendShot,
     sendShotResult,
-    sendRematch,
+    sendRematchRequest,
+    sendRematchAccept,
+    sendRematchDecline,
     sendForfeit,
     sendLeave,
     leaveRoom,
@@ -448,7 +501,9 @@ export default function OnlinePage() {
     handleOpponentJoined,
     handleOpponentForfeit,
     handleOpponentLeft,
-    handleOpponentRematch,
+    handleOpponentRematchRequest,
+    handleOpponentRematchAccept,
+    handleOpponentRematchDecline,
     handleRoomNotFound,
     isHost,
   );
@@ -473,11 +528,19 @@ export default function OnlinePage() {
     forfeitHandledRef.current = false;
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
+    setShowOpponentDisconnectedDialog(false);
+    setHostLeftSetup(false);
     setOpponentJoined(false);
     setOpponentReady(false);
     myReadyRef.current = false;
     setMyReady(false);
+    myRematchRequestedRef.current = false;
+    setMyRematchRequested(false);
+    setOpponentRematchRequested(false);
+    setRematchUnavailable(false);
     setWinner(null);
+    isMyTurnRef.current = false;
+    setIsMyTurn(false);
     setRoomCode(code);
     setIsHost(true);
     phaseRef.current = "setup";
@@ -486,8 +549,26 @@ export default function OnlinePage() {
       `Đã tạo phòng ${code}! Gửi mã này cho bạn bè rồi xếp tàu.`,
     );
   };
+  const handleClaimWinAndLeave = async () => {
+    if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
+    setShowOpponentDisconnectedDialog(false);
+    await leaveRoom();
+    setRoomCode("");
+    window.location.assign("/");
+  };
+
+  const handleContinueWaiting = () => {
+    setShowOpponentDisconnectedDialog(false);
+    setStatusMessage("Trận đấu sẽ tiếp tục khi đối thủ kết nối lại.");
+  };
+
   const handleClickReturn = async () => {
-    if (opponentLeftNotice || opponentLeftWin) {
+    if (phase === "playing" && opponentLeftNotice) {
+      await handleClaimWinAndLeave();
+      return;
+    }
+
+    if (opponentLeftWin) {
       if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
       await leaveRoom();
       setRoomCode("");
@@ -501,7 +582,7 @@ export default function OnlinePage() {
     }
 
     if (phase === "setup") {
-      await sendLeave();
+      await sendLeave(isHost);
       await new Promise((r) => setTimeout(r, 120));
       await leaveRoom();
       setRoomCode("");
@@ -518,6 +599,7 @@ export default function OnlinePage() {
     window.location.assign("/");
   };
   const handleConfirmExit = async () => {
+    if (phaseRef.current !== "playing") return;
     setShowExitConfirm(false);
     forfeitHandledRef.current = true;
     if (roomCode) markRoomClosed(roomCode);
@@ -545,11 +627,19 @@ export default function OnlinePage() {
     forfeitHandledRef.current = false;
     setOpponentLeftNotice(false);
     setOpponentLeftWin(false);
+    setShowOpponentDisconnectedDialog(false);
+    setHostLeftSetup(false);
     setOpponentJoined(false);
     setOpponentReady(false);
     myReadyRef.current = false;
     setMyReady(false);
+    myRematchRequestedRef.current = false;
+    setMyRematchRequested(false);
+    setOpponentRematchRequested(false);
+    setRematchUnavailable(false);
     setWinner(null);
+    isMyTurnRef.current = false;
+    setIsMyTurn(false);
     setRoomCode(clean);
     setIsHost(false);
     phaseRef.current = "setup";
@@ -611,7 +701,7 @@ export default function OnlinePage() {
   };
 
   const handleShoot = (row: number, col: number) => {
-    if (phase !== "playing" || !isMyTurn) return;
+    if (phase !== "playing" || !isMyTurn || opponentLeftNotice) return;
     const cellState = enemyBoard[row][col].state;
     if (cellState !== "empty") return;
 
@@ -641,33 +731,32 @@ export default function OnlinePage() {
   };
 
   const handleStartRematch = () => {
-    if (phaseRef.current !== "gameover" || !opponentJoined) return;
-    const emptyBoard = createEmptyBoard();
-    unmarkRoomClosed(roomCode);
-    processedShotResultsRef.current.clear();
-    sunkEnemyShipIdsRef.current.clear();
-    myBoardRef.current = emptyBoard;
-    myShipsRef.current = [];
-    phaseRef.current = "setup";
-    setMyBoard(emptyBoard);
-    setMyShips([]);
-    setEnemyBoard(createEmptyBoard());
-    setEnemySunkCount(0);
-    setSunkEnemyShips([]);
-    setSelectedShip(FLEET[0]);
-    setOrientation("horizontal");
-    myReadyRef.current = false;
-    setMyReady(false);
-    setOpponentReady(false);
-    isMyTurnRef.current = false;
-    setIsMyTurn(false);
-    setWinner(null);
-    setOpponentLeftNotice(false);
-    setOpponentLeftWin(false);
-    forfeitHandledRef.current = false;
-    setPhase("setup");
-    setStatusMessage(`Phòng ${roomCode}: Xếp tàu cho ván mới.`);
-    sendRematch();
+    if (
+      phaseRef.current !== "gameover" ||
+      !opponentJoined ||
+      rematchUnavailable ||
+      opponentRematchRequested
+    ) {
+      return;
+    }
+    myRematchRequestedRef.current = true;
+    setMyRematchRequested(true);
+    setStatusMessage("Đang chờ đối thủ đồng ý...");
+    sendRematchRequest();
+  };
+
+  const handleAcceptRematch = () => {
+    if (!opponentRematchRequested || phaseRef.current !== "gameover") return;
+    sendRematchAccept();
+    startRematch("Đối thủ đã đồng ý. Hãy xếp tàu cho ván mới.");
+  };
+
+  const handleDeclineRematch = () => {
+    if (!opponentRematchRequested || phaseRef.current !== "gameover") return;
+    sendRematchDecline();
+    setOpponentRematchRequested(false);
+    setRematchUnavailable(true);
+    setStatusMessage("Bạn đã từ chối yêu cầu chơi lại.");
   };
 
   useEffect(() => {
@@ -731,17 +820,17 @@ export default function OnlinePage() {
     compact: boolean = false,
   ) => {
     const cellSize = compact
-      ? "w-6 h-6 sm:w-7 sm:h-7"
-      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12";
-    const labelColSize = compact ? "w-6 h-5 sm:w-7" : "w-8 h-6 sm:w-10 md:w-12";
+      ? "w-5 h-5 sm:w-6 sm:h-6"
+      : "w-6 h-6 sm:w-8 sm:h-8 md:w-10 md:h-10";
+    const labelColSize = compact
+      ? "w-5 h-5 sm:w-6"
+      : "w-6 h-6 sm:w-8 md:w-10";
     const labelRowSize = compact
-      ? "w-6 h-6 sm:w-7 sm:h-7"
-      : "w-8 h-8 sm:w-10 sm:h-10 md:w-12";
+      ? "w-5 h-5 sm:w-6 sm:h-6"
+      : "w-6 h-6 sm:w-8 sm:h-8 md:w-10 md:h-10";
 
-    const gridBorder = isEnemy ? "border-orange-400/80" : "border-sky-400/70";
-    const outerBorder = isEnemy
-      ? "border-2 border-orange-500 shadow-xl shadow-orange-900/10"
-      : "border-2 border-sky-500 shadow-md";
+    const gridBorder = isEnemy ? "border-amber-200" : "border-slate-200";
+    const outerBorder = "overflow-hidden rounded-md border border-slate-300";
 
     return (
       <div
@@ -757,25 +846,29 @@ export default function OnlinePage() {
           }
         }}
       >
-        {/* Thanh tiêu đề xanh dương */}
+        {/* Thanh thông tin bàn cờ */}
         <div
-          className={`flex items-center justify-between px-4 py-1.5 mb-2 rounded-sm font-bold uppercase tracking-widest text-white shadow-sm ${
-            isEnemy && phase === "playing" && isMyTurn
-              ? "bg-linear-to-r from-sky-700 via-sky-500 to-sky-700"
-              : "bg-linear-to-r from-sky-800 via-sky-600 to-sky-800"
+          className={`mb-2 flex items-center justify-between rounded-md px-3 py-2 font-semibold tracking-wide ${
+            isEnemy
+              ? "bg-sky-700 text-white"
+              : "border border-slate-200 bg-white text-slate-700"
           }`}
         >
-          <span className={compact ? "text-[11px]" : "text-xs md:text-sm"}>
+          <span className={compact ? "text-[10px] sm:text-xs" : "text-xs"}>
             {isEnemy
               ? phase === "playing"
                 ? isMyTurn
-                  ? "ĐẾN LƯỢT BẠN (BÀN CỜ ĐỊCH)"
-                  : "LƯỢT CỦA ĐỐI THỦ..."
-                : "KẾT QUẢ BÀN CỜ ĐỊCH"
-              : "HẠM ĐỘI CỦA BẠN"}
+                  ? "Lượt bạn · Bàn địch"
+                  : "Lượt đối thủ · Bàn địch"
+                : "Bàn cờ đối thủ"
+              : "Hạm đội của bạn"}
           </span>
           {phase !== "setup" && !compact && (
-            <span className="text-xs font-medium opacity-90">
+            <span
+              className={`text-xs font-medium ${
+                isEnemy ? "text-sky-100" : "text-slate-500"
+              }`}
+            >
               Còn sống:{" "}
               {isEnemy
                 ? FLEET.length - enemySunkCount
@@ -813,7 +906,7 @@ export default function OnlinePage() {
             ))}
           </div>
 
-          <div className={`bg-white/80 backdrop-blur-sm ${outerBorder}`}>
+          <div className={`bg-white ${outerBorder}`}>
             {board.map((row, rIdx) => (
               <div key={rIdx} className="flex">
                 {row.map((cell, cIdx) => {
@@ -824,19 +917,19 @@ export default function OnlinePage() {
                   if (cell.state === "sunk") {
                     cellClass = `bg-rose-100/40 ${gridBorder}`;
                     content = (
-                      <span className="text-red-600 font-black text-lg md:text-2xl leading-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]">
+                      <span className="text-rose-600 font-black text-lg md:text-2xl leading-none">
                         ✕
                       </span>
                     );
                   } else if (cell.state === "hit") {
                     cellClass = `bg-rose-500/80 ${gridBorder}`;
                     content = (
-                      <div className="w-3/5 h-3/5 rounded-full bg-white shadow-inner border-2 border-rose-200" />
+                      <div className="w-3/5 h-3/5 rounded-full border-2 border-rose-200 bg-white" />
                     );
                   } else if (cell.state === "miss") {
                     cellClass = `bg-sky-50/70 ${gridBorder}`;
                     content = (
-                      <div className="w-3/5 h-3/5 rounded-full bg-white border-[3px] border-slate-300 shadow-md" />
+                      <div className="w-3/5 h-3/5 rounded-full border-2 border-slate-300 bg-white" />
                     );
                   } else if (cell.state === "ship" && !isEnemy) {
                     cellClass = `bg-sky-200/85 ${gridBorder}`;
@@ -868,6 +961,7 @@ export default function OnlinePage() {
                   const canClickCell = isEnemy
                     ? phase === "playing" &&
                       isMyTurn &&
+                      !opponentLeftNotice &&
                       cell.state === "empty"
                     : phase === "setup" && !myReady;
                   return (
@@ -954,14 +1048,14 @@ export default function OnlinePage() {
   };
 
   return (
-    <main className="min-h-screen bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
-      <div className="mb-4 flex w-full max-w-5xl items-center justify-between">
+    <main className="min-h-screen bg-linear-to-b from-slate-50 to-sky-50 text-slate-800 flex flex-col items-center p-4 md:p-6 gap-4">
+      <div className="flex w-full max-w-6xl items-center justify-between gap-3">
         <button
           onClick={handleClickReturn}
-          className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition ${
+          className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
             phase === "playing" && !winner
-              ? "bg-red-600 hover:bg-red-500"
-              : "bg-slate-700 hover:bg-slate-600"
+              ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
           }`}
         >
           {phase === "lobby"
@@ -970,85 +1064,81 @@ export default function OnlinePage() {
               ? "← Quay về"
               : "← Rời trận"}
         </button>
-
-      </div>
-      <div className="text-center">
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <h1 className="text-3xl font-bold tracking-wider text-sky-700">
-            BATTLESHIP ONLINE
-          </h1>
-          {roomCode && (
-            <button
-              type="button"
-              onClick={handleCopyRoomCode}
-              title="Copy mã phòng"
-              className="inline-flex items-center gap-2 rounded-full border border-sky-300 bg-white px-3 py-1 text-xs font-bold tracking-wider text-sky-800 transition hover:bg-sky-50"
-            >
-              <span>Phòng: {roomCode}</span>
-              {copied ? (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="w-3.5 h-3.5 text-emerald-400"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-              ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="w-3.5 h-3.5 text-slate-500"
-                >
-                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                </svg>
-              )}
-            </button>
-          )}
-        </div>
-        <p
-          className={`mt-1 text-sm md:text-base font-medium ${
-            winner === "me"
-              ? "text-emerald-600"
-              : winner === "opponent"
-                ? "text-rose-600"
-                : "text-slate-600"
-          }`}
-        >
-          {statusMessage}
-        </p>
-      </div>
-      {opponentLeftNotice &&
-        !opponentLeftWin &&
-        phase !== "setup" && (
-        <div className="mb-3 flex w-full max-w-xl items-center justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">
-          <span>Đối thủ đã out, vui lòng chờ...</span>
+        {roomCode && (
           <button
-            onClick={handleClickReturn}
-            className="shrink-0 rounded bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-500"
+            type="button"
+            onClick={handleCopyRoomCode}
+            title="Sao chép mã phòng"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-sky-800 transition hover:bg-sky-50"
           >
-            Rời phòng
+            <span className="text-xs text-slate-500">Phòng</span>
+            <span className="font-mono tracking-wider">{roomCode}</span>
+            {copied ? (
+              <span className="text-xs text-sky-700">Đã sao chép</span>
+            ) : (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="h-4 w-4"
+              >
+                <rect width="14" height="14" x="8" y="8" rx="2" />
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+            )}
+          </button>
+        )}
+      </div>
+      <div className="w-full max-w-6xl border-b border-slate-200 pb-3 text-center">
+        <h1 className="text-xl font-bold tracking-[0.18em] text-sky-800 sm:text-2xl">
+          BATTLESHIP ONLINE
+        </h1>
+        {statusMessage &&
+          !hostLeftSetup &&
+          !(phase === "playing" && opponentLeftNotice) &&
+          !(phase === "gameover" && myRematchRequested) &&
+          !(phase === "setup" && myReady && !opponentReady) && (
+            <p
+              className={`mt-1 text-sm font-medium ${
+                winner === "me"
+                  ? "text-sky-700"
+                  : winner === "opponent"
+                    ? "text-rose-600"
+                    : "text-slate-600"
+              }`}
+            >
+              {statusMessage}
+            </p>
+          )}
+      </div>
+
+      {(hostLeftSetup || (opponentLeftNotice && phase === "playing")) &&
+        !showOpponentDisconnectedDialog && (
+        <div className="flex w-full max-w-6xl items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>
+            {hostLeftSetup
+              ? "Chủ phòng đã rời phòng."
+              : "Đối thủ đã rời phòng. Trận đấu đang tạm dừng."}
+          </span>
+          <button
+            onClick={
+              hostLeftSetup ? handleClickReturn : handleClaimWinAndLeave
+            }
+            className="shrink-0 rounded-md bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-700"
+          >
+            {hostLeftSetup ? "Rời phòng" : "Nhận thắng & rời phòng"}
           </button>
         </div>
       )}
 
       {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
       {phase === "lobby" && (
-        <div className="bg-white/90 border border-sky-200 shadow-lg shadow-sky-200/60 p-6 rounded-xl w-full max-w-sm flex flex-col gap-4">
-          {" "}
+        <div className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5">
           <button
             onClick={handleCreateRoom}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition"
+            className="w-full rounded-lg bg-sky-700 py-3 font-semibold text-white transition hover:bg-sky-800"
           >
             Tạo phòng mới
           </button>
@@ -1067,11 +1157,11 @@ export default function OnlinePage() {
               }}
               maxLength={6}
               placeholder="Nhập mã phòng..."
-              className="flex-1 bg-sky-50 border border-sky-300 text-slate-800 placeholder:text-slate-400 rounded-lg px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-sky-500"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm uppercase text-slate-800 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
             />
             <button
               onClick={handleJoinRoom}
-              className="px-4 bg-sky-600 hover:bg-sky-500 text-white font-medium rounded-lg text-sm transition"
+              className="rounded-lg bg-slate-100 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
             >
               Vào
             </button>
@@ -1087,36 +1177,24 @@ export default function OnlinePage() {
 
       {/* GIAI ĐOẠN 2: XẾP TÀU */}
       {phase === "setup" && (
-        <div className="flex flex-col items-center gap-5">
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold">
-            <span
-              className={`px-3 py-1 rounded-full border ${
-                opponentJoined
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
-                  : "bg-slate-50 border-slate-300 text-slate-500"
-              }`}
-            >
-              {opponentJoined
-                ? "● Đối thủ đã tham gia"
-                : "○ Đang chờ đối thủ vào phòng..."}
-            </span>
-
+        <div className="flex w-full max-w-6xl flex-col items-center gap-4">
+          <div className="flex min-h-7 flex-wrap items-center justify-center gap-2 text-xs font-semibold">
             {opponentReady && !myReady && (
-              <span className="px-3 py-1 rounded-full border bg-amber-50 border-amber-300 text-amber-700 animate-pulse">
-                ⏳ Đối thủ đã xếp thuyền xong, đang chờ bạn...
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-800">
+                Đối thủ đã sẵn sàng
               </span>
             )}
 
             {myReady && !opponentReady && (
-              <span className="px-3 py-1 rounded-full border bg-sky-50 border-sky-300 text-sky-700">
-                ✓ Bạn đã sẵn sàng, đang chờ đối thủ xếp thuyền...
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sky-800">
+                Bạn đã sẵn sàng · đang chờ đối thủ
               </span>
             )}
           </div>
 
-          <div className="flex flex-col md:flex-row gap-6 items-start">
-            <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl w-64 flex flex-col gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+          <div className="flex w-full flex-col items-center gap-4 md:flex-row md:items-start md:justify-center md:gap-6">
+            <div className="flex w-full max-w-sm flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 md:w-64">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-600">
                 Hạm đội ({myShips.length}/{FLEET.length})
               </h2>
 
@@ -1130,10 +1208,10 @@ export default function OnlinePage() {
                     onClick={() => setSelectedShip(ship)}
                     className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm transition ${
                       placed
-                        ? "bg-slate-800/40 text-slate-600 line-through cursor-not-allowed"
+                        ? "cursor-not-allowed bg-slate-50 text-slate-400 line-through"
                         : active
-                          ? "bg-sky-600 text-white font-medium"
-                          : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                          ? "bg-sky-700 font-semibold text-white"
+                          : "bg-slate-50 text-slate-700 hover:bg-slate-100"
                     }`}
                   >
                     <span>{ship.name}</span>
@@ -1142,7 +1220,7 @@ export default function OnlinePage() {
                 );
               })}
 
-              <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
+              <div className="mt-1 flex items-stretch gap-2 border-t border-slate-200 pt-3">
                 <button
                   type="button"
                   disabled={myReady}
@@ -1152,10 +1230,10 @@ export default function OnlinePage() {
                       o === "horizontal" ? "vertical" : "horizontal",
                     );
                   }}
-                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-b-4 border-slate-700 bg-slate-800 px-3 py-2 text-left transition-all enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-sky-300 hover:bg-sky-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-50">
                     <span
                       aria-hidden="true"
                       className={`flex gap-0.5 transition-transform duration-300 motion-reduce:transition-none ${
@@ -1169,10 +1247,10 @@ export default function OnlinePage() {
                   </span>
 
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
+                    <span className="block whitespace-nowrap text-sm font-semibold text-slate-800">
                       Xoay tàu
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-sky-300">
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-sky-700">
                       {orientation === "horizontal" ? "Ngang" : "Dọc"}
                       <svg
                         role="img"
@@ -1182,7 +1260,7 @@ export default function OnlinePage() {
                         stroke="currentColor"
                         strokeWidth="2"
                         strokeLinejoin="round"
-                        className="h-4 w-4 shrink-0 text-slate-400"
+                        className="h-4 w-4 shrink-0 text-slate-500"
                       >
                         <rect x="5" y="2" width="14" height="20" rx="7" />
                         <path d="M12 2v8M5 10h14" />
@@ -1199,7 +1277,7 @@ export default function OnlinePage() {
                   type="button"
                   disabled={myReady}
                   onClick={handleResetGame}
-                  className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-2 text-slate-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <svg
                     aria-hidden="true"
@@ -1220,7 +1298,7 @@ export default function OnlinePage() {
               <button
                 disabled={myReady}
                 onClick={handleRandomize}
-                className="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm text-sky-300 transition"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
               >
                 Xếp ngẫu nhiên
               </button>
@@ -1229,7 +1307,7 @@ export default function OnlinePage() {
                 <button
                   disabled={!opponentJoined}
                   onClick={handleReady}
-                  className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
+                  className="mt-1 w-full rounded-lg bg-sky-700 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Sẵn sàng chiến đấu!
                 </button>
@@ -1246,10 +1324,10 @@ export default function OnlinePage() {
         <div className="flex flex-col items-center gap-6 w-full max-w-6xl">
           {phase === "gameover" && (
             <div
-              className={`w-full max-w-md px-8 py-4 rounded-2xl text-center border-2 shadow-xl ${
+              className={`w-full max-w-md rounded-xl border px-6 py-4 text-center shadow-sm ${
                 winner === "me"
-                  ? "bg-emerald-50 border-emerald-500 text-emerald-700"
-                  : "bg-rose-50 border-rose-500 text-rose-700"
+                  ? "border-sky-200 bg-sky-50 text-sky-800"
+                  : "border-rose-200 bg-rose-50 text-rose-700"
               }`}
             >
               <div className="text-4xl font-black tracking-widest uppercase">
@@ -1276,36 +1354,89 @@ export default function OnlinePage() {
           </div>
 
           {phase === "gameover" && (
-            <button
-              disabled={!opponentJoined || opponentLeftNotice}
-              onClick={handleStartRematch}
-              className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Chơi lại cùng phòng
-            </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {opponentRematchRequested ? (
+                <>
+                  <button
+                    onClick={handleAcceptRematch}
+                    className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800"
+                  >
+                    Đồng ý chơi lại
+                  </button>
+                  <button
+                    onClick={handleDeclineRematch}
+                    className="rounded-lg border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50"
+                  >
+                    Từ chối
+                  </button>
+                </>
+              ) : (
+                <button
+                  disabled={
+                    !opponentJoined || rematchUnavailable || myRematchRequested
+                  }
+                  onClick={handleStartRematch}
+                  className="rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {myRematchRequested
+                    ? "Đang chờ đối thủ đồng ý..."
+                    : rematchUnavailable
+                      ? "Chơi lại không khả dụng"
+                      : "Chơi lại cùng phòng"}
+                </button>
+              )}
+            </div>
           )}
+        </div>
+      )}
+
+      {showOpponentDisconnectedDialog && phase === "playing" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 text-slate-800 shadow-lg">
+            <h3 className="text-lg font-bold text-amber-700">
+              Đối thủ đã rời phòng
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Hiện chỉ còn mình bạn. Bạn đã giành chiến thắng — muốn rời phòng
+              hay ở lại đợi?
+            </p>
+            <div className="mt-5 flex flex-col-reverse justify-end gap-2 sm:flex-row">
+              <button
+                onClick={handleContinueWaiting}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Tiếp tục đợi
+              </button>
+              <button
+                onClick={handleClaimWinAndLeave}
+                className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800"
+              >
+                Nhận thắng &amp; rời phòng
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       {/* Popup xác nhận thoát trận */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-slate-900 p-6 text-white shadow-xl">
-            <h3 className="text-lg font-bold text-red-400">Thoát trận đấu?</h3>
-            <p className="mt-2 text-sm text-slate-300">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-slate-800 shadow-lg">
+            <h3 className="text-lg font-bold text-rose-700">Thoát trận đấu?</h3>
+            <p className="mt-2 text-sm text-slate-600">
               Bạn có muốn thoát trận không? Nếu thoát, bạn sẽ bị{" "}
-              <span className="font-semibold text-red-400">xử thua</span>.
+              <span className="font-semibold text-rose-700">xử thua</span>.
             </p>
             <div className="mt-5 flex justify-end gap-3">
               <button
                 onClick={() => setShowExitConfirm(false)}
-                className="rounded-lg bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Hủy
               </button>
               <button
                 onClick={handleConfirmExit}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold hover:bg-red-500"
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
               >
                 Đồng ý thoát
               </button>
@@ -1316,12 +1447,12 @@ export default function OnlinePage() {
 
       {/* Popup thông báo cho đối thủ khi bạn thoát */}
       {opponentLeftWin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-slate-900 p-6 text-center text-white shadow-xl">
-            <h3 className="text-xl font-bold text-emerald-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-center text-slate-800 shadow-lg">
+            <h3 className="text-xl font-bold text-sky-700">
               Bạn đã chiến thắng!
             </h3>
-            <p className="mt-2 text-sm text-slate-300">
+            <p className="mt-2 text-sm text-slate-600">
               Đối thủ đã out khỏi trận đấu. Đang quay về trang chủ...
             </p>
             <button
@@ -1330,7 +1461,7 @@ export default function OnlinePage() {
                   clearTimeout(redirectTimerRef.current);
                 window.location.assign("/");
               }}
-              className="mt-5 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold hover:bg-emerald-500"
+              className="mt-5 rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white hover:bg-sky-800"
             >
               Về trang chủ ngay
             </button>
