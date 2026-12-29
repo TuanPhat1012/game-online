@@ -28,6 +28,19 @@ export default function OnlinePage() {
   // Quản lý phòng
   const [roomInput, setRoomInput] = useState("");
   const [roomCode, setRoomCode] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyRoomCode = async () => {
+    if (!roomCode) return;
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // bỏ qua nếu trình duyệt chặn clipboard
+    }
+  };
+
   const [isHost, setIsHost] = useState(false);
 
   // Giai đoạn & lượt chơi
@@ -586,7 +599,44 @@ export default function OnlinePage() {
               title="Nhấn để copy mã phòng"
               className="px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md text-xs font-mono text-amber-300 transition"
             >
-              Phòng: {roomCode}
+              {roomCode && (
+                <button
+                  type="button"
+                  onClick={handleCopyRoomCode}
+                  title="Copy mã phòng"
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold tracking-wider transition cursor-pointer"
+                >
+                  <span>Phòng: {roomCode}</span>
+                  {copied ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-3.5 h-3.5 text-emerald-400"
+                    >
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-3.5 h-3.5 text-slate-300"
+                    >
+                      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                    </svg>
+                  )}
+                </button>
+              )}
             </button>
           )}
         </div>

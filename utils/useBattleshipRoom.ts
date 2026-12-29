@@ -29,8 +29,15 @@ export function useBattleshipRoom(
     });
 
     channel
-      .on("broadcast", { event: "join" }, () => {
+      .on("broadcast", { event: "join" }, ({ payload }) => {
         onOpponentJoined();
+        if (!payload?.isReply) {
+          channel.send({
+            type: "broadcast",
+            event: "join",
+            payload: { isReply: true },
+          });
+        }
       })
       .on("broadcast", { event: "ready" }, () => {
         onOpponentReady();
