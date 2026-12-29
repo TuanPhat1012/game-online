@@ -2,7 +2,6 @@
 import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   BoardCell,
   Coordinate,
@@ -62,6 +61,7 @@ const unmarkRoomClosed = (code: string) => {
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 type OnlinePhase = "lobby" | "setup" | "playing" | "gameover";
+type OnlineNavigationTarget = "/" | "/games/battleship";
 
 export default function OnlinePage() {
   // Quản lý phòng
@@ -84,6 +84,8 @@ export default function OnlinePage() {
 
   // Giai đoạn & lượt chơi
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [pendingTarget, setPendingTarget] =
+    useState<OnlineNavigationTarget | null>(null);
   const [opponentLeftWin, setOpponentLeftWin] = useState(false);
   const [showOpponentDisconnectedDialog, setShowOpponentDisconnectedDialog] =
     useState(false);
@@ -562,52 +564,54 @@ export default function OnlinePage() {
     setStatusMessage("Trận đấu sẽ tiếp tục khi đối thủ kết nối lại.");
   };
 
-  const handleClickReturn = async () => {
-    if (phase === "playing" && opponentLeftNotice) {
-      await handleClaimWinAndLeave();
-      return;
+  const handleNavigate = async (target: OnlineNavigationTarget) => {
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
     }
 
-    if (opponentLeftWin) {
-      if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
-      await leaveRoom();
-      setRoomCode("");
-      window.location.assign("/");
+    setPendingTarget(target);
+    if (phaseRef.current === "lobby") {
+      window.location.assign(target);
       return;
     }
-
-    if (phase === "playing" && !winner) {
+    if (phaseRef.current === "setup") {
+      setShowExitConfirm(true);
+      return;
+    }
+    if (phaseRef.current === "playing") {
+      setShowOpponentDisconnectedDialog(false);
       setShowExitConfirm(true);
       return;
     }
 
-    if (phase === "setup") {
-      await sendLeave(isHost);
+    if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
+    await leaveRoom();
+    setRoomCode("");
+    window.location.assign(target);
+  };
+  const handleClickReturn = () => handleNavigate("/");
+  const handleConfirmExit = async () => {
+    setShowExitConfirm(false);
+    const target = pendingTarget ?? "/";
+
+    if (phaseRef.current === "playing") {
+      forfeitHandledRef.current = true;
+      if (roomCodeRef.current) markRoomClosed(roomCodeRef.current);
+      await sendForfeit();
+      await new Promise((r) => setTimeout(r, 150));
+    } else if (phaseRef.current === "setup") {
+      await sendLeave(isHostRef.current);
       await new Promise((r) => setTimeout(r, 120));
-      await leaveRoom();
-      setRoomCode("");
-      window.location.assign("/");
+    } else {
+      setPendingTarget(null);
       return;
     }
 
-    if (phase === "gameover" && roomCode) {
-      markRoomClosed(roomCode);
-      await leaveRoom();
-      setRoomCode("");
-    }
-
-    window.location.assign("/");
-  };
-  const handleConfirmExit = async () => {
-    if (phaseRef.current !== "playing") return;
-    setShowExitConfirm(false);
-    forfeitHandledRef.current = true;
-    if (roomCode) markRoomClosed(roomCode);
-    await sendForfeit();
-    await new Promise((r) => setTimeout(r, 150));
     await leaveRoom();
     setRoomCode("");
-    window.location.assign("/");
+    setPendingTarget(null);
+    window.location.assign(target);
   };
   // Tham gia phòng bằng mã
   const handleJoinRoom = () => {
@@ -1047,72 +1051,158 @@ export default function OnlinePage() {
     );
   };
 
+  const statusTone =
+    phase === "gameover"
+      ? rematchUnavailable
+        ? "rose"
+        : winner === "me"
+          ? "emerald"
+          : "rose"
+      : phase === "playing"
+        ? opponentLeftNotice
+          ? "amber"
+          : isMyTurn
+            ? "sky"
+            : "amber"
+        : phase === "setup"
+          ? hostLeftSetup
+            ? "rose"
+            : myReady && opponentReady
+              ? "emerald"
+                : myReady || opponentReady || !opponentJoined
+                ? "amber"
+                : "slate"
+            : statusMessage.includes("Không tìm thấy") ||
+                statusMessage.includes("đã kết thúc") ||
+                statusMessage.includes("Vui lòng nhập")
+            ? "rose"
+            : "slate";
+  const statusIndicatorClass =
+    statusTone === "sky"
+      ? "bg-sky-400 animate-pulse"
+      : statusTone === "amber"
+        ? "bg-amber-400"
+        : statusTone === "emerald"
+          ? "bg-emerald-400"
+          : statusTone === "rose"
+            ? "bg-rose-500"
+            : "bg-slate-400";
+  const statusBannerClass =
+    statusTone === "sky"
+      ? "border-sky-300 bg-sky-50 text-sky-900"
+      : statusTone === "amber"
+        ? "border-amber-300 bg-amber-50 text-amber-900"
+        : statusTone === "emerald"
+          ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+          : statusTone === "rose"
+            ? "border-rose-300 bg-rose-50 text-rose-800"
+            : "border-slate-200 bg-white text-slate-700";
+
   return (
-    <main className="min-h-screen bg-linear-to-b from-slate-50 to-sky-50 text-slate-800 flex flex-col items-center p-4 md:p-6 gap-4">
-      <div className="flex w-full max-w-6xl items-center justify-between gap-3">
-        <button
-          onClick={handleClickReturn}
-          className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
-            phase === "playing" && !winner
-              ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
-              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-          }`}
-        >
-          {phase === "lobby"
-            ? "← Quay lại"
-            : phase === "gameover"
-              ? "← Quay về"
-              : "← Rời trận"}
-        </button>
-        {roomCode && (
-          <button
-            type="button"
-            onClick={handleCopyRoomCode}
-            title="Sao chép mã phòng"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-sky-800 transition hover:bg-sky-50"
-          >
-            <span className="text-xs text-slate-500">Phòng</span>
-            <span className="font-mono tracking-wider">{roomCode}</span>
-            {copied ? (
-              <span className="text-xs text-sky-700">Đã sao chép</span>
-            ) : (
+    <main className="min-h-screen bg-linear-to-b from-slate-100 via-sky-50 to-slate-100 text-slate-800">
+      <header className="w-full border-b border-slate-700/80 bg-slate-900 text-slate-100 shadow-md">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1 px-2 py-3 sm:gap-2 sm:px-6">
+          <div className="justify-self-start">
+            <button
+              type="button"
+              onClick={() => void handleClickReturn()}
+              className={`rounded-md border px-1.5 py-1.5 text-[10px] font-semibold transition sm:px-3 sm:py-2 sm:text-sm ${
+                phase === "playing"
+                  ? "border-rose-400/40 text-rose-200 hover:border-rose-400 hover:bg-rose-500/10 hover:text-rose-100"
+                  : "border-slate-600 text-slate-200 hover:border-sky-400/70 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              {phase === "lobby" || phase === "gameover"
+                ? "← Kho game"
+                : phase === "setup"
+                  ? "← Rời phòng"
+                  : "Rời trận"}
+            </button>
+          </div>
+
+          <div className="flex min-w-0 flex-col items-center justify-self-center">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <h1 className="whitespace-nowrap text-xs font-black tracking-[0.14em] text-white sm:text-xl sm:tracking-[0.22em]">
+                BATTLESHIP
+              </h1>
+              <span className="rounded border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-bold tracking-[0.14em] text-sky-300 sm:text-[10px]">
+                ONLINE
+              </span>
+            </div>
+            {roomCode && (
+              <button
+                type="button"
+                onClick={handleCopyRoomCode}
+                title="Sao chép mã phòng"
+                aria-label={`Sao chép mã phòng ${roomCode}`}
+                className="mt-1 inline-flex max-w-full items-center gap-1 rounded border border-slate-600 bg-slate-800/70 px-1.5 py-0.5 text-[9px] font-semibold text-slate-200 transition hover:border-sky-400/70 hover:text-white sm:gap-1.5 sm:px-2 sm:text-[10px]"
+              >
+                <span className="text-sky-300">MÃ:</span>
+                <span className="font-mono tracking-wider">{roomCode}</span>
+                {copied ? (
+                  <span className="text-sky-300">Đã chép</span>
+                ) : (
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="h-3 w-3 sm:h-3.5 sm:w-3.5"
+                  >
+                    <rect width="14" height="14" x="8" y="8" rx="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="justify-self-end">
+            <button
+              type="button"
+              onClick={() => void handleNavigate("/games/battleship")}
+              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1.5 text-[10px] font-semibold transition sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                phase === "playing"
+                  ? "border-slate-600 bg-slate-800/60 text-slate-300 hover:border-slate-500 hover:bg-slate-800 hover:text-white"
+                  : "border-sky-500 bg-sky-600 text-white hover:border-sky-400 hover:bg-sky-500"
+              }`}
+            >
               <svg
                 aria-hidden="true"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
-                className="h-4 w-4"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4"
               >
-                <rect width="14" height="14" x="8" y="8" rx="2" />
-                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                <rect x="4" y="5" width="16" height="14" rx="2" />
+                <path d="M9 9h.01M15 9h.01M8 14h8M12 5V3" />
               </svg>
-            )}
-          </button>
-        )}
-      </div>
-      <div className="w-full max-w-6xl border-b border-slate-200 pb-3 text-center">
-        <h1 className="text-xl font-bold tracking-[0.18em] text-sky-800 sm:text-2xl">
-          BATTLESHIP ONLINE
-        </h1>
-        {statusMessage &&
-          !hostLeftSetup &&
-          !(phase === "playing" && opponentLeftNotice) &&
-          !(phase === "gameover" && myRematchRequested) &&
-          !(phase === "setup" && myReady && !opponentReady) && (
-            <p
-              className={`mt-1 text-sm font-medium ${
-                winner === "me"
-                  ? "text-sky-700"
-                  : winner === "opponent"
-                    ? "text-rose-600"
-                    : "text-slate-600"
-              }`}
-            >
+              <span className="whitespace-nowrap">Chế độ Bot</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-5 px-4 py-5 md:gap-6 md:px-6 md:py-6">
+        {(phase !== "lobby" || statusTone === "rose") && statusMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`flex w-full items-center justify-center gap-3 rounded-lg border px-4 py-3 text-center shadow-sm ${statusBannerClass}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-current/10 ${statusIndicatorClass}`}
+            />
+            <p className="text-sm font-semibold leading-relaxed sm:text-base">
               {statusMessage}
             </p>
-          )}
-      </div>
+          </div>
+        )}
 
       {(hostLeftSetup || (opponentLeftNotice && phase === "playing")) &&
         !showOpponentDisconnectedDialog && (
@@ -1166,12 +1256,6 @@ export default function OnlinePage() {
               Vào
             </button>
           </div>
-          <Link
-            href="/games/battleship"
-            className="text-center text-xs text-slate-600 hover:text-slate-900 mt-2 "
-          >
-            ← Quay lại chơi với Bot
-          </Link>
         </div>
       )}
 
@@ -1389,6 +1473,7 @@ export default function OnlinePage() {
           )}
         </div>
       )}
+      </div>
 
       {showOpponentDisconnectedDialog && phase === "playing" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4">
@@ -1418,27 +1503,53 @@ export default function OnlinePage() {
         </div>
       )}
 
-      {/* Popup xác nhận thoát trận */}
+      {/* Xác nhận rời phòng hoặc đầu hàng */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-slate-800 shadow-lg">
-            <h3 className="text-lg font-bold text-rose-700">Thoát trận đấu?</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Bạn có muốn thoát trận không? Nếu thoát, bạn sẽ bị{" "}
-              <span className="font-semibold text-rose-700">xử thua</span>.
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="online-exit-title"
+            aria-describedby="online-exit-description"
+            className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 text-slate-800 shadow-xl"
+          >
+            <h3
+              id="online-exit-title"
+              className="text-lg font-bold text-rose-700"
+            >
+              {phase === "playing" ? "Rời trận đấu?" : "Rời phòng?"}
+            </h3>
+            <p
+              id="online-exit-description"
+              className="mt-2 text-sm leading-relaxed text-slate-600"
+            >
+              {phase === "playing" ? (
+                <>
+                  Trận đấu đang diễn ra. Rời trận sẽ tính là{" "}
+                  <span className="font-semibold text-rose-700">
+                    đầu hàng (xử thua)
+                  </span>{" "}
+                  và đóng phòng này.
+                </>
+              ) : (
+                "Rời phòng ở bước xếp tàu? Bạn vẫn có thể vào lại bằng mã cũ nếu chủ phòng đang chờ."
+              )}
             </p>
             <div className="mt-5 flex justify-end gap-3">
               <button
-                onClick={() => setShowExitConfirm(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  setPendingTarget(null);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
-                Hủy
+                Ở lại
               </button>
               <button
                 onClick={handleConfirmExit}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
               >
-                Đồng ý thoát
+                {phase === "playing" ? "Đầu hàng & rời" : "Rời phòng"}
               </button>
             </div>
           </div>

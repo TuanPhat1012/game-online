@@ -1,7 +1,7 @@
 "use client";
 import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import {
   BoardCell,
@@ -24,12 +24,16 @@ import {
 
 const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 type GamePhase = "setup" | "playing" | "gameover";
+type GameRoute = "/" | "/games/battleship/online";
 
 export default function Home() {
   // Giai đoạn game
   const [phase, setPhase] = useState<GamePhase>("setup");
   const [turn, setTurn] = useState<"player" | "bot">("player");
   const [winner, setWinner] = useState<"player" | "bot" | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<GameRoute | null>(
+    null,
+  );
   const [statusMessage, setStatusMessage] = useState(
     "Chọn tàu bên dưới và đặt lên bàn cờ 10×10",
   );
@@ -51,6 +55,46 @@ export default function Home() {
   const [selectedShip, setSelectedShip] = useState<ShipConfig | null>(FLEET[0]);
   const [orientation, setOrientation] = useState<Orientation>("horizontal");
   const [hoveredCell, setHoveredCell] = useState<Coordinate | null>(null);
+
+  const handleGameNavigation = (
+    event: MouseEvent<HTMLAnchorElement>,
+    route: GameRoute,
+  ) => {
+    if (phase !== "playing") return;
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    setPendingNavigation(route);
+  };
+
+  const statusIndicatorClass =
+    winner === "player"
+      ? "bg-emerald-400"
+      : winner === "bot"
+        ? "bg-rose-500"
+        : phase === "playing" && turn === "player"
+          ? "bg-sky-400 animate-pulse"
+          : phase === "playing" && turn === "bot"
+            ? "bg-amber-400"
+            : "bg-slate-400";
+  const statusBannerClass =
+    winner === "player"
+      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+      : winner === "bot"
+        ? "border-rose-300 bg-rose-50 text-rose-800"
+        : phase === "playing" && turn === "bot"
+          ? "border-amber-300 bg-amber-50 text-amber-900"
+          : phase === "playing"
+            ? "border-sky-300 bg-sky-50 text-sky-900"
+            : "border-slate-200 bg-white text-slate-700";
 
   const isPlaced = (shipId: string) => playerShips.some((s) => s.id === shipId);
 
@@ -492,36 +536,77 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
-      {" "}
-      <div className="text-center">
-        <h1 className="text-3xl font-bold tracking-wider text-sky-700">
-          BATTLESHIP
-        </h1>
-        <Link
-          href="/"
-          className="inline-block mt-2 mr-4 text-xs text-slate-600 hover:text-sky-700 "
+    <main className="min-h-screen bg-linear-to-b from-slate-100 via-sky-50 to-slate-100 text-slate-800">
+      <header className="w-full border-b border-slate-700/80 bg-slate-900 text-slate-100 shadow-md">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1 px-2 py-3 sm:gap-2 sm:px-6">
+          <div className="justify-self-start">
+            <Link
+              href="/"
+              onClick={(event) => handleGameNavigation(event, "/")}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-600 px-1.5 py-1.5 text-[10px] font-semibold text-slate-200 transition hover:border-sky-400/70 hover:bg-slate-800 hover:text-white sm:gap-2 sm:px-3 sm:py-2 sm:text-sm"
+            >
+              <span aria-hidden="true" className="text-sky-300">
+                ←
+              </span>
+              Kho game
+            </Link>
+          </div>
+
+          <div className="flex flex-col items-center justify-self-center sm:flex-row sm:gap-2">
+            <h1 className="whitespace-nowrap text-xs font-black tracking-[0.14em] text-white sm:text-xl sm:tracking-[0.22em]">
+              BATTLESHIP
+            </h1>
+            <span className="rounded border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[9px] font-bold tracking-[0.16em] text-sky-300 sm:text-[10px]">
+              VS BOT
+            </span>
+          </div>
+
+          <div className="justify-self-end">
+            <Link
+              href="/games/battleship/online"
+              onClick={(event) =>
+                handleGameNavigation(event, "/games/battleship/online")
+              }
+              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1.5 text-[10px] font-semibold transition sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                phase === "playing"
+                  ? "border-slate-600 bg-slate-800/60 text-slate-300 hover:border-slate-500 hover:bg-slate-800 hover:text-white"
+                  : "border-sky-500 bg-sky-600 text-white hover:border-sky-400 hover:bg-sky-500"
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4"
+              >
+                <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="10" cy="7" r="4" />
+                <path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              <span className="whitespace-nowrap">Đấu Online</span>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-5 px-4 py-5 md:gap-6 md:px-6 md:py-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className={`flex w-full items-center justify-center gap-3 rounded-lg border px-4 py-3 text-center shadow-sm ${statusBannerClass}`}
         >
-          ← Kho game
-        </Link>
-        <p
-          className={`mt-1 text-sm md:text-base font-medium ${
-            winner === "player"
-              ? "text-emerald-600"
-              : winner === "bot"
-                ? "text-rose-600"
-                : "text-slate-600"
-          }`}
-        >
-          {statusMessage}
-        </p>
-        <Link
-          href="/games/battleship/online"
-          className="inline-block mt-2 text-xs text-sky-700 hover:text-sky-500 "
-        >
-          Chơi Online với bạn bè →
-        </Link>
-      </div>
+          <span
+            aria-hidden="true"
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-current/10 ${statusIndicatorClass}`}
+          />
+          <p className="text-sm font-semibold leading-relaxed sm:text-base">
+            {statusMessage}
+          </p>
+        </div>
       {/* GIAI ĐOẠN 1: XẾP TÀU */}
       {phase === "setup" && (
         <div className="flex flex-col md:flex-row gap-6 items-start">
@@ -683,6 +768,71 @@ export default function Home() {
           >
             Chơi ván mới
           </button>
+        </div>
+      )}
+      </div>
+
+      {pendingNavigation && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setPendingNavigation(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-game-title"
+            aria-describedby="leave-game-description"
+            className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-5 shadow-2xl"
+          >
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+              >
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+                <path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.5L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+              </svg>
+            </div>
+            <h2
+              id="leave-game-title"
+              className="text-lg font-bold text-slate-900"
+            >
+              Rời trận đấu?
+            </h2>
+            <p
+              id="leave-game-description"
+              className="mt-2 text-sm leading-relaxed text-slate-600"
+            >
+              Trận đấu đang diễn ra. Rời trang sẽ mất tiến trình ván hiện tại.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingNavigation(null)}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              >
+                Ở lại
+              </button>
+              <Link
+                href={pendingNavigation}
+                onClick={() => setPendingNavigation(null)}
+                className="rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+              >
+                Rời trận
+              </Link>
+            </div>
+          </div>
         </div>
       )}
     </main>
