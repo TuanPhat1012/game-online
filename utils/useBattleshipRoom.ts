@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/utils/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
 import { BOARD_SIZE } from "@/utils/gameLogic";
 import { PlacedShip } from "@/types/game";
+import {
+  DEFAULT_PLAYER_PROFILE,
+  sanitizeRemoteProfile,
+  type PlayerProfile,
+} from "@/types/profile";
 
 type ShotResult = {
   row: number;
@@ -19,6 +24,18 @@ type PresencePlayer = {
   playerId: string;
   joinedAt: number;
 };
+
+const toPresenceProfile = (profile: PlayerProfile) => ({
+  name: profile.name,
+  tag: profile.tag,
+  avatarId: profile.avatarId,
+  title: profile.title,
+  accentColor: profile.accentColor,
+  showExtraInRoom: profile.showExtraInRoom,
+  ...(profile.showExtraInRoom
+    ? { gender: profile.gender, birthday: profile.birthday }
+    : {}),
+});
 
 const isValidCoordinate = (payload: unknown): payload is {
   row: number;
@@ -86,6 +103,8 @@ export function useBattleshipRoom(
   onRoomNotFound?: () => void,
   isHost: boolean = false,
   onHostRoleChange?: (isHost: boolean) => boolean,
+  localProfile: PlayerProfile = DEFAULT_PLAYER_PROFILE,
+  allowProfileUpdate: boolean = true,
 ) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const playerIdRef = useRef<string>("");
@@ -97,6 +116,12 @@ export function useBattleshipRoom(
   const presenceLeaveTimersRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
   );
+  const [opponentProfileState, setOpponentProfileState] = useState<{
+    roomCode: string;
+    profile: PlayerProfile | null;
+  }>({ roomCode: "", profile: null });
+  const localProfileRef = useRef(localProfile);
+  const channelSubscribedRef = useRef(false);
 
   const onReceiveShotRef = useRef(onReceiveShot);
   const onReceiveResultRef = useRef(onReceiveResult);
@@ -126,6 +151,7 @@ export function useBattleshipRoom(
     onOpponentRematchDeclineRef.current = onOpponentRematchDecline;
     onRoomNotFoundRef.current = onRoomNotFound;
     onHostRoleChangeRef.current = onHostRoleChange;
+    localProfileRef.current = localProfile;
   });
 
   useEffect(() => {
@@ -196,6 +222,23 @@ export function useBattleshipRoom(
       return [...playersById.values()];
     };
 
+    const syncOpponentProfile = () => {
+      let nextProfile: PlayerProfile | null = null;
+      for (const [key, presences] of Object.entries(channel.presenceState())) {
+        for (const presence of presences) {
+          const metadata = presence as Record<string, unknown>;
+          const playerId =
+            typeof metadata.playerId === "string" ? metadata.playerId : key;
+          if (playerId !== myId) {
+            nextProfile = sanitizeRemoteProfile(metadata.profile);
+            if (nextProfile) break;
+          }
+        }
+        if (nextProfile) break;
+      }
+      setOpponentProfileState({ roomCode, profile: nextProfile });
+    };
+
     const hasOtherPlayer = () =>
       Object.entries(channel.presenceState()).some(([key, presences]) =>
         presences.some((presence) => {
@@ -219,14 +262,17 @@ export function useBattleshipRoom(
       clearRoomCheckTimer();
     };
 
-    const trackPresence = (host: boolean) =>
-      channel.track({
+    const trackPresence = (host: boolean) => {
+      const profile = localProfileRef.current;
+      return channel.track({
         playerId: myId,
         joinedAt,
         isHost: host,
         joined_at: joinedAt,
         is_host: host,
+        profile: toPresenceProfile(profile),
       });
+    };
 
     const reconcileHost = () => {
       if (!presenceSynced) return;
@@ -295,6 +341,7 @@ export function useBattleshipRoom(
           }
           if (hasOtherPlayer()) verifyRoom();
           reconcileHost();
+          syncOpponentProfile();
           onOpponentJoinedRef.current();
         }
       })
@@ -315,6 +362,7 @@ export function useBattleshipRoom(
             );
             if (!stillPresent) {
               reconcileHost();
+              syncOpponentProfile();
               onOpponentLeftRef.current?.(wasHost);
             }
           }, 400);
@@ -327,10 +375,12 @@ export function useBattleshipRoom(
           verifyRoom();
           onOpponentJoinedRef.current();
         }
+        syncOpponentProfile();
         reconcileHost();
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED" && channelRef.current === channel) {
+          channelSubscribedRef.current = true;
           await trackPresence(isHostRef.current);
           if (channelRef.current !== channel) return;
           channel.send({
@@ -363,12 +413,33 @@ export function useBattleshipRoom(
       clearRoomCheckTimer();
       presenceLeaveTimers.forEach(clearTimeout);
       presenceLeaveTimers.clear();
+      channelSubscribedRef.current = false;
       if (channelRef.current === channel) {
         channelRef.current = null;
       }
       supabase.removeChannel(channel);
     };
   }, [roomCode]);
+
+  useEffect(() => {
+    const channel = channelRef.current;
+    if (
+      !roomCode ||
+      !allowProfileUpdate ||
+      !channel ||
+      !channelSubscribedRef.current
+    ) {
+      return;
+    }
+    void channel.track({
+      playerId: playerIdRef.current,
+      joinedAt: joinedAtRef.current,
+      isHost: isHostRef.current,
+      joined_at: joinedAtRef.current,
+      is_host: isHostRef.current,
+      profile: toPresenceProfile(localProfile),
+    });
+  }, [allowProfileUpdate, localProfile, roomCode]);
 
   const sendJoined = useCallback(() => {
     channelRef.current?.send({
@@ -465,6 +536,10 @@ export function useBattleshipRoom(
   }, []);
 
   return {
+    opponentProfile:
+      opponentProfileState.roomCode === roomCode
+        ? opponentProfileState.profile
+        : null,
     sendJoined,
     sendReady,
     sendShot,

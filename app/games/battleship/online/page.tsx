@@ -1,6 +1,8 @@
 "use client";
 import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
+import { PlayerIdentityCard } from "@/components/PlayerIdentityCard";
+import { usePlayerProfile } from "@/components/PlayerProfileProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BoardCell,
@@ -64,6 +66,7 @@ type OnlinePhase = "lobby" | "setup" | "playing" | "gameover";
 type OnlineNavigationTarget = "/" | "/games/battleship";
 
 export default function OnlinePage() {
+  const { profile, isLoaded, openProfileModal } = usePlayerProfile();
   // Quản lý phòng
   const [roomInput, setRoomInput] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -494,6 +497,7 @@ export default function OnlinePage() {
   }, []);
 
   const {
+    opponentProfile,
     sendReady,
     sendShot,
     sendShotResult,
@@ -517,6 +521,8 @@ export default function OnlinePage() {
     handleRoomNotFound,
     isHost,
     handleHostRoleChange,
+    profile,
+    phase === "lobby" || phase === "setup",
   );
 
   useEffect(() => {
@@ -526,6 +532,7 @@ export default function OnlinePage() {
 
   // Tạo phòng mới với mã 6 ký tự
   const handleCreateRoom = () => {
+    if (!isLoaded) return;
     const closed = getClosedRooms();
     let code = "";
     do {
@@ -624,6 +631,7 @@ export default function OnlinePage() {
   };
   // Tham gia phòng bằng mã
   const handleJoinRoom = () => {
+    if (!isLoaded) return;
     const clean = roomInput.trim().toUpperCase();
     if (!clean) {
       setStatusMessage("Vui lòng nhập mã phòng!");
@@ -1107,7 +1115,7 @@ export default function OnlinePage() {
     <main className="min-h-screen bg-linear-to-b from-slate-100 via-sky-50 to-slate-100 text-slate-800">
       <header className="w-full border-b border-slate-700/80 bg-slate-900 text-slate-100 shadow-md">
         <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1 px-2 py-3 sm:gap-2 sm:px-6">
-          <div className="justify-self-start">
+          <div className="justify-self-start pl-12 sm:pl-14">
             <button
               type="button"
               onClick={() => void handleClickReturn()}
@@ -1228,9 +1236,19 @@ export default function OnlinePage() {
       {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
       {phase === "lobby" && (
         <div className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5">
+          <PlayerIdentityCard profile={profile} label="Hồ sơ của bạn" />
           <button
+            type="button"
+            onClick={openProfileModal}
+            disabled={!isLoaded}
+            className="w-full rounded-lg border border-sky-200 bg-sky-50 py-2 text-sm font-semibold text-sky-800 transition hover:bg-sky-100 disabled:opacity-50"
+          >
+            Đổi hồ sơ
+          </button>
+          <button
+            disabled={!isLoaded}
             onClick={handleCreateRoom}
-            className="w-full rounded-lg bg-sky-700 py-3 font-semibold text-white transition hover:bg-sky-800"
+            className="w-full rounded-lg bg-sky-700 py-3 font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Tạo phòng mới
           </button>
@@ -1252,12 +1270,20 @@ export default function OnlinePage() {
               className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm uppercase text-slate-800 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
             />
             <button
+              disabled={!isLoaded}
               onClick={handleJoinRoom}
-              className="rounded-lg bg-slate-100 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
+              className="rounded-lg bg-slate-100 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Vào
             </button>
           </div>
+        </div>
+      )}
+
+      {phase !== "lobby" && (
+        <div className="grid w-full max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">
+          <PlayerIdentityCard profile={profile} label="Bạn" />
+          <PlayerIdentityCard profile={opponentProfile} label="Đối thủ" />
         </div>
       )}
 

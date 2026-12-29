@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { GAMES } from "@/data/games";
 import { Footer } from "@/components/Footer";
-import { SideMenu } from "@/components/SideMenu";
 import Image from "next/image";
 export default function HomeHub() {
   return (
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-200 via-sky-50 to-amber-50 text-slate-800">
-      <SideMenu />
       <main className="flex-1 px-6 py-12">
         <div className="max-w-5xl mx-auto">
           <header className="text-center mb-10">

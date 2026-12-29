@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { usePlayerProfile } from "@/components/PlayerProfileProvider";
 
 export function SideMenu() {
   const [open, setOpen] = useState(false);
+  const { profile, isLoaded, openProfileModal } = usePlayerProfile();
 
   return (
     <>
@@ -52,6 +55,28 @@ export function SideMenu() {
         {/* Nội dung About */}
         <div className="flex-1 overflow-y-auto p-5 text-sm text-slate-700">
           <div className="flex flex-col gap-3 leading-relaxed">
+            <button
+              type="button"
+              disabled={!isLoaded}
+              onClick={() => {
+                setOpen(false);
+                openProfileModal();
+              }}
+              className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-left transition hover:border-sky-400 hover:bg-sky-100 disabled:cursor-wait disabled:opacity-60"
+            >
+              <PlayerAvatar
+                avatarId={profile.avatarId}
+                accentColor={profile.accentColor}
+                size="md"
+                birthday={profile.birthday}
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-bold text-slate-800">
+                  {profile.name} <span className="font-medium text-slate-500">#{profile.tag}</span>
+                </span>
+                <span className="block text-xs text-sky-700">Hồ sơ người chơi · Chỉnh sửa</span>
+              </span>
+            </button>
             <h4 className="font-bold text-sky-800 text-base">Kho Game Mini</h4>
             <p className="text-slate-600">
               Trang tổng hợp các mini-game chạy trực tiếp trên trình duyệt do

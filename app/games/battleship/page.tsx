@@ -1,6 +1,9 @@
 "use client";
 import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerIdentityCard } from "@/components/PlayerIdentityCard";
+import { usePlayerProfile } from "@/components/PlayerProfileProvider";
 import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import {
@@ -27,6 +30,7 @@ type GamePhase = "setup" | "playing" | "gameover";
 type GameRoute = "/" | "/games/battleship/online";
 
 export default function Home() {
+  const { profile, isLoaded, openProfileModal } = usePlayerProfile();
   // Giai đoạn game
   const [phase, setPhase] = useState<GamePhase>("setup");
   const [turn, setTurn] = useState<"player" | "bot">("player");
@@ -539,7 +543,7 @@ export default function Home() {
     <main className="min-h-screen bg-linear-to-b from-slate-100 via-sky-50 to-slate-100 text-slate-800">
       <header className="w-full border-b border-slate-700/80 bg-slate-900 text-slate-100 shadow-md">
         <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1 px-2 py-3 sm:gap-2 sm:px-6">
-          <div className="justify-self-start">
+          <div className="justify-self-start pl-12 sm:pl-14">
             <Link
               href="/"
               onClick={(event) => handleGameNavigation(event, "/")}
@@ -724,7 +728,27 @@ export default function Home() {
             )}
           </div>
 
-          {renderBoard(playerBoard, false, handleSetupCellClick)}
+          <div className="flex min-w-0 flex-col gap-2">
+            <button
+              type="button"
+              disabled={!isLoaded}
+              onClick={openProfileModal}
+              className="flex items-center gap-2 rounded-lg border border-sky-200 bg-white/90 px-2 py-1.5 text-left shadow-sm transition hover:border-sky-400 disabled:opacity-60"
+            >
+              <PlayerAvatar
+                avatarId={profile.avatarId}
+                accentColor={profile.accentColor}
+                size="sm"
+              />
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-bold text-slate-800">
+                  {profile.name} <span className="font-medium text-slate-500">#{profile.tag}</span>
+                </span>
+                <span className="block truncate text-[10px] text-sky-700">{profile.title}</span>
+              </span>
+            </button>
+            {renderBoard(playerBoard, false, handleSetupCellClick)}
+          </div>
         </div>
       )}
       {/* GIAI ĐOẠN 2 & 3: CHIẾN ĐẤU & KẾT THÚC */}
@@ -752,12 +776,17 @@ export default function Home() {
 
           <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start justify-center w-full">
             {/* Bàn cờ nhỏ của mình ở góc trái */}
-            <div className="shrink-0">
+            <div className="flex shrink-0 flex-col gap-2">
+              <PlayerIdentityCard profile={profile} label="Bạn" />
               {renderBoard(playerBoard, false, undefined, true)}
             </div>
 
             {/* Bàn cờ địch khổng lồ bên phải */}
-            <div className="shrink-0">
+            <div className="flex shrink-0 flex-col gap-2">
+              <div className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
+                <span aria-hidden="true">🤖</span>
+                Bot AI
+              </div>
               {renderBoard(botBoard, true, handlePlayerShoot, false)}
             </div>
           </div>
