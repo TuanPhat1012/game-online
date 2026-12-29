@@ -3,6 +3,7 @@ import { playPlaceSound, playRotateSound, playShotSound } from "@/utils/sound";
 import { ShipSprite } from "@/components/ShipSprite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   BoardCell,
   Coordinate,
@@ -45,6 +46,9 @@ export default function OnlinePage() {
 
   // Giai đoạn & lượt chơi
   // Giai đoạn & lượt chơi
+  const router = useRouter();
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [opponentLeftWin, setOpponentLeftWin] = useState(false);
   const [phase, setPhase] = useState<OnlinePhase>("lobby");
   const [myReady, setMyReady] = useState(false);
   const [opponentReady, setOpponentReady] = useState(false);
@@ -232,18 +236,24 @@ export default function OnlinePage() {
       setStatusMessage("Đối thủ đã xếp thuyền xong, đang chờ bạn...");
     }
   }, []);
-  const handleOpponentForfeit = useCallback(() => {
-    alert("Đối thủ đã thoát trận — Bạn thắng!");
-  }, []);
 
-  const { sendReady, sendShot, sendShotResult } = useBattleshipRoom(
-    roomCode,
-    handleReceiveShot,
-    handleReceiveResult,
-    handleOpponentReady,
-    handleOpponentJoined,
-    handleOpponentForfeit,
-  );
+  const handleOpponentForfeit = useCallback(() => {
+    setOpponentLeftWin(true);
+    // Hiện thông báo thắng rồi tự quay về trang chủ sau 2.5 giây
+    setTimeout(() => {
+      router.push("/");
+    }, 2500);
+  }, [router]);
+
+  const { sendReady, sendShot, sendShotResult, sendForfeit } =
+    useBattleshipRoom(
+      roomCode,
+      handleReceiveShot,
+      handleReceiveResult,
+      handleOpponentReady,
+      handleOpponentJoined,
+      handleOpponentForfeit,
+    );
 
   useEffect(() => {
     sendShotResultRef.current = sendShotResult;
@@ -261,7 +271,20 @@ export default function OnlinePage() {
       `Đã tạo phòng ${code}! Gửi mã này cho bạn bè rồi xếp tàu.`,
     );
   };
+  const handleClickReturn = () => {
+    if (phase === "playing") {
+      setShowExitConfirm(true);
+      return;
+    }
+    router.push("/");
+  };
 
+  const handleConfirmExit = async () => {
+    setShowExitConfirm(false);
+    await sendForfeit();
+    await new Promise((r) => setTimeout(r, 150));
+    router.push("/");
+  };
   // Tham gia phòng bằng mã
   const handleJoinRoom = () => {
     const clean = roomInput.trim().toUpperCase();
@@ -885,17 +908,58 @@ export default function OnlinePage() {
 
           <div className="flex gap-3">
             <button
-              onClick={handleResetGame}
-              className="px-6 py-2.5 bg-sky-700 hover:bg-sky-600 text-white border border-sky-800 rounded-lg text-sm font-semibold shadow-md transition"
+              onClick={handleClickReturn}
+              className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600"
             >
-              Chơi ván mới
+              ← Quay về
             </button>
-            <Link
-              href="/games/battleship"
-              className="px-6 py-2.5 bg-white/90 hover:bg-sky-50 border border-sky-300 text-sky-800 rounded-lg text-sm font-medium shadow-sm transition"
+          </div>
+        </div>
+      )}
+
+      {/* Popup xác nhận thoát trận */}
+      {showExitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-slate-900 p-6 text-white shadow-xl">
+            <h3 className="text-lg font-bold text-red-400">Thoát trận đấu?</h3>
+            <p className="mt-2 text-sm text-slate-300">
+              Bạn có muốn thoát trận không? Nếu thoát, bạn sẽ bị{" "}
+              <span className="font-semibold text-red-400">xử thua</span>.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                onClick={() => setShowExitConfirm(false)}
+                className="rounded-lg bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={handleConfirmExit}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold hover:bg-red-500"
+              >
+                Đồng ý thoát
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Popup thông báo cho đối thủ khi bạn thoát */}
+      {opponentLeftWin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-slate-900 p-6 text-center text-white shadow-xl">
+            <h3 className="text-xl font-bold text-emerald-400">
+              Bạn đã chiến thắng!
+            </h3>
+            <p className="mt-2 text-sm text-slate-300">
+              Đối thủ đã out khỏi trận đấu. Đang quay về trang chủ...
+            </p>
+            <button
+              onClick={() => router.push("/")}
+              className="mt-5 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold hover:bg-emerald-500"
             >
-              Về chơi với Bot
-            </Link>
+              Về trang chủ ngay
+            </button>
           </div>
         </div>
       )}
