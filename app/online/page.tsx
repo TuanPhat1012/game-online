@@ -1,9 +1,555 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  BoardCell,
+  Coordinate,
+  FLEET,
+  Orientation,
+  PlacedShip,
+  ShipConfig,
+} from "@/types/game";
+import {
+  canPlaceShip,
+  createEmptyBoard,
+  fireShot,
+  getShipCoordinates,
+  placeFleetRandomly,
+  placeShipOnBoard,
+} from "@/utils/gameLogic";
+import { playShotSound } from "@/utils/sound";
+import { useBattleshipRoom } from "@/utils/useBattleshipRoom";
+
+const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+type OnlinePhase = "lobby" | "setup" | "playing" | "gameover";
+
 export default function OnlinePage() {
+  // Quản lý phòng
+  const [roomInput, setRoomInput] = useState("");
+  const [roomCode, setRoomCode] = useState("");
+  const [isHost, setIsHost] = useState(false);
+
+  // Giai đoạn & lượt chơi
+  const [phase, setPhase] = useState<OnlinePhase>("lobby");
+  const [myReady, setMyReady] = useState(false);
+  const [opponentReady, setOpponentReady] = useState(false);
+  const [isMyTurn, setIsMyTurn] = useState(false);
+  const [winner, setWinner] = useState<"me" | "opponent" | null>(null);
+  const [statusMessage, setStatusMessage] = useState(
+    "Tạo phòng mới hoặc nhập mã phòng để chơi cùng bạn bè",
+  );
+
+  // Bàn cờ của mình & bàn cờ địch (đối thủ)
+  const [myBoard, setMyBoard] = useState<BoardCell[][]>(() =>
+    createEmptyBoard(),
+  );
+  const [myShips, setMyShips] = useState<PlacedShip[]>([]);
+  const [enemyBoard, setEnemyBoard] = useState<BoardCell[][]>(() =>
+    createEmptyBoard(),
+  );
+  const [enemySunkCount, setEnemySunkCount] = useState(0);
+
+  // Trạng thái xếp tàu
+  const [selectedShip, setSelectedShip] = useState<ShipConfig | null>(FLEET[0]);
+  const [orientation, setOrientation] = useState<Orientation>("horizontal");
+  const [hoveredCell, setHoveredCell] = useState<Coordinate | null>(null);
+
+  // Dùng Ref để callback nhận sự kiện từ Supabase luôn đọc được state mới nhất
+  const myBoardRef = useRef(myBoard);
+  const myShipsRef = useRef(myShips);
+  useEffect(() => {
+    myBoardRef.current = myBoard;
+    myShipsRef.current = myShips;
+  }, [myBoard, myShips]);
+
+  const sendShotResultRef = useRef<
+    | ((
+        row: number,
+        col: number,
+        result: "hit" | "miss" | "sunk",
+        sunkShipName?: string,
+        isGameOver?: boolean,
+      ) => void)
+    | null
+  >(null);
+
+  // Callback khi đối thủ bắn trúng bàn cờ mình
+  const handleReceiveShot = useCallback((row: number, col: number) => {
+    const { newBoard, newShips, result, sunkShipName } = fireShot(
+      myBoardRef.current,
+      myShipsRef.current,
+      row,
+      col,
+    );
+    if (result === "invalid") return;
+
+    playShotSound(result);
+    setMyBoard(newBoard);
+    setMyShips(newShips);
+
+    const isGameOver = newShips.every((s) => s.isSunk);
+    sendShotResultRef.current?.(row, col, result, sunkShipName, isGameOver);
+
+    if (isGameOver) {
+      setPhase("gameover");
+      setWinner("opponent");
+      setStatusMessage("THẤT BẠI! Toàn bộ hạm đội của bạn đã bị đánh chìm.");
+    } else if (result === "sunk") {
+      setStatusMessage(
+        `Đối thủ đã đánh chìm ${sunkShipName} của bạn! Đối thủ bắn tiếp...`,
+      );
+    } else if (result === "hit") {
+      setStatusMessage(
+        `Đối thủ bắn trúng tại ${COL_LABELS[col]}${row + 1}! Đối thủ bắn tiếp...`,
+      );
+    } else {
+      setIsMyTurn(true);
+      setStatusMessage(
+        `Đối thủ bắn trượt tại ${COL_LABELS[col]}${row + 1}! Đến lượt bạn.`,
+      );
+    }
+  }, []);
+
+  // Callback khi nhận kết quả phát bắn của mình từ máy đối thủ
+  const handleReceiveResult = useCallback(
+    (data: {
+      row: number;
+      col: number;
+      result: "hit" | "miss" | "sunk";
+      sunkShipName?: string;
+      isGameOver?: boolean;
+    }) => {
+      playShotSound(data.result);
+
+      setEnemyBoard((prev) => {
+        const next = prev.map((r) => r.map((c) => ({ ...c })));
+        next[data.row][data.col].state = data.result;
+        return next;
+      });
+
+      if (data.result === "sunk") {
+        setEnemySunkCount((c) => c + 1);
+      }
+
+      if (data.isGameOver) {
+        setPhase("gameover");
+        setWinner("me");
+        setStatusMessage("CHIẾN THẮNG! Bạn đã đánh chìm toàn bộ hạm đội địch!");
+        return;
+      }
+
+      if (data.result === "sunk") {
+        setStatusMessage(
+          `Bùm! Bạn đã đánh chìm ${data.sunkShipName}! Bắn tiếp đi!`,
+        );
+        setIsMyTurn(true);
+      } else if (data.result === "hit") {
+        setStatusMessage("Trúng rồi! Bạn được bắn thêm 1 lượt nữa.");
+        setIsMyTurn(true);
+      } else {
+        setStatusMessage("Trượt mất rồi! Chờ đối thủ bắn...");
+        setIsMyTurn(false);
+      }
+    },
+    [],
+  );
+
+  // Callback khi đối thủ bấm "Sẵn sàng"
+  const handleOpponentReady = useCallback(() => {
+    setOpponentReady(true);
+  }, []);
+
+  const { sendReady, sendShot, sendShotResult } = useBattleshipRoom(
+    roomCode,
+    handleReceiveShot,
+    handleReceiveResult,
+    handleOpponentReady,
+  );
+
+  useEffect(() => {
+    sendShotResultRef.current = sendShotResult;
+  }, [sendShotResult]);
+
+  // Tự bắt đầu trận đấu khi cả 2 đều Ready
+  useEffect(() => {
+    if (phase === "setup" && myReady && opponentReady) {
+      setPhase("playing");
+      setIsMyTurn(isHost);
+      setStatusMessage(
+        isHost
+          ? "Trận đấu bắt đầu! Bạn là chủ phòng, hãy bắn trước."
+          : "Trận đấu bắt đầu! Chờ chủ phòng bắn trước...",
+      );
+    }
+  }, [phase, myReady, opponentReady, isHost]);
+
+  // Tạo phòng mới với mã 6 ký tự
+  const handleCreateRoom = () => {
+    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    setRoomCode(code);
+    setIsHost(true);
+    setPhase("setup");
+    setStatusMessage(
+      `Đã tạo phòng ${code}! Gửi mã này cho bạn bè rồi xếp tàu.`,
+    );
+  };
+
+  // Tham gia phòng bằng mã
+  const handleJoinRoom = () => {
+    const clean = roomInput.trim().toUpperCase();
+    if (!clean) return;
+    setRoomCode(clean);
+    setIsHost(false);
+    setPhase("setup");
+    setStatusMessage(`Đã vào phòng ${clean}! Hãy xếp tàu và bấm Sẵn sàng.`);
+  };
+
+  const isPlaced = (shipId: string) => myShips.some((s) => s.id === shipId);
+
+  const handleSetupCellClick = (row: number, col: number) => {
+    if (phase !== "setup" || myReady || !selectedShip) return;
+    if (!canPlaceShip(myBoard, row, col, selectedShip.size, orientation))
+      return;
+
+    const { newBoard, placedShip } = placeShipOnBoard(
+      myBoard,
+      selectedShip,
+      row,
+      col,
+      orientation,
+    );
+    const updated = [...myShips, placedShip];
+    setMyBoard(newBoard);
+    setMyShips(updated);
+
+    const nextShip =
+      FLEET.find((s) => !updated.some((p) => p.id === s.id)) || null;
+    setSelectedShip(nextShip);
+  };
+
+  const handleRandomize = () => {
+    if (myReady) return;
+    const { board, placedShips } = placeFleetRandomly();
+    setMyBoard(board);
+    setMyShips(placedShips);
+    setSelectedShip(null);
+  };
+
+  const handleReady = () => {
+    if (myShips.length !== FLEET.length) return;
+    setMyReady(true);
+    sendReady();
+    setStatusMessage(
+      opponentReady
+        ? "Cả 2 đã sẵn sàng! Đang bắt đầu..."
+        : "Đã sẵn sàng! Chờ đối thủ xếp tàu xong...",
+    );
+  };
+
+  const handleShoot = (row: number, col: number) => {
+    if (phase !== "playing" || !isMyTurn) return;
+    const cellState = enemyBoard[row][col].state;
+    if (cellState !== "empty") return;
+
+    // Tạm khóa lượt trong lúc chờ đối thủ phản hồi kết quả
+    setIsMyTurn(false);
+    sendShot(row, col);
+  };
+
+  const handleResetGame = () => {
+    setMyBoard(createEmptyBoard());
+    setMyShips([]);
+    setEnemyBoard(createEmptyBoard());
+    setEnemySunkCount(0);
+    setSelectedShip(FLEET[0]);
+    setOrientation("horizontal");
+    setMyReady(false);
+    setOpponentReady(false);
+    setWinner(null);
+    setPhase("setup");
+    setStatusMessage(`Phòng ${roomCode}: Xếp lại tàu cho ván mới.`);
+  };
+
+  const previewCoords =
+    phase === "setup" && !myReady && selectedShip && hoveredCell
+      ? getShipCoordinates(
+          hoveredCell.row,
+          hoveredCell.col,
+          selectedShip.size,
+          orientation,
+        )
+      : [];
+  const isPreviewValid =
+    phase === "setup" && !myReady && selectedShip && hoveredCell
+      ? canPlaceShip(
+          myBoard,
+          hoveredCell.row,
+          hoveredCell.col,
+          selectedShip.size,
+          orientation,
+        )
+      : false;
+  const isCellInPreview = (r: number, c: number) =>
+    previewCoords.some((coord) => coord.row === r && coord.col === c);
+
+  const renderBoard = (
+    board: BoardCell[][],
+    isEnemy: boolean,
+    onCellClick?: (r: number, c: number) => void,
+  ) => (
+    <div
+      className={`bg-slate-900 border p-4 rounded-xl select-none transition ${
+        isEnemy && phase === "playing" && isMyTurn
+          ? "border-sky-500/70 shadow-lg shadow-sky-950/40"
+          : "border-slate-800"
+      }`}
+      onMouseLeave={() => !isEnemy && setHoveredCell(null)}
+    >
+      <div className="flex items-center justify-between mb-3 px-1">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          {isEnemy ? "Bàn cờ đối thủ" : "Hạm đội của bạn"}
+        </span>
+        {phase !== "setup" && (
+          <span className="text-xs text-slate-500">
+            Còn sống:{" "}
+            {isEnemy
+              ? FLEET.length - enemySunkCount
+              : myShips.filter((s) => !s.isSunk).length}
+            /{FLEET.length}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-11 gap-1 mb-1">
+        <div />
+        {COL_LABELS.map((label) => (
+          <div
+            key={label}
+            className="w-7 h-6 md:w-9 flex items-center justify-center text-xs text-slate-500 font-semibold"
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+
+      {board.map((row, rIdx) => (
+        <div key={rIdx} className="grid grid-cols-11 gap-1 mb-1">
+          <div className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-xs text-slate-500 font-semibold">
+            {rIdx + 1}
+          </div>
+
+          {row.map((cell, cIdx) => {
+            const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
+            let cellClass = "bg-slate-800 border-slate-700";
+            let content = "";
+
+            if (cell.state === "sunk") {
+              cellClass = "bg-rose-800 border-rose-500";
+              content = "✕";
+            } else if (cell.state === "hit") {
+              cellClass = "bg-rose-500/80 border-rose-300";
+              content = "●";
+            } else if (cell.state === "miss") {
+              cellClass = "bg-slate-800/70 border-slate-700 text-slate-400";
+              content = "•";
+            } else if (cell.state === "ship" && !isEnemy) {
+              cellClass = "bg-slate-400 border-slate-300";
+            } else if (inPreview) {
+              cellClass = isPreviewValid
+                ? "bg-emerald-500/60 border-emerald-400"
+                : "bg-rose-500/60 border-rose-400";
+            } else if (isEnemy && phase === "playing" && isMyTurn) {
+              cellClass +=
+                " hover:bg-sky-700/60 hover:border-sky-400 cursor-crosshair";
+            }
+
+            return (
+              <button
+                key={`${rIdx}-${cIdx}`}
+                onMouseEnter={() =>
+                  !isEnemy && setHoveredCell({ row: rIdx, col: cIdx })
+                }
+                onClick={() => onCellClick?.(rIdx, cIdx)}
+                className={`w-7 h-7 md:w-9 md:h-9 border rounded-sm flex items-center justify-center text-xs font-bold transition-colors duration-75 ${cellClass}`}
+              >
+                {content}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center">
-      <p className="text-slate-300">
-        Chế độ chơi Online đang được hoàn thiện...
-      </p>
+    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 md:p-6 gap-6">
+      <div className="text-center">
+        <div className="flex items-center justify-center gap-3">
+          <h1 className="text-3xl font-bold tracking-wider text-sky-400">
+            BATTLESHIP ONLINE
+          </h1>
+          {roomCode && (
+            <button
+              onClick={() => navigator.clipboard.writeText(roomCode)}
+              title="Nhấn để copy mã phòng"
+              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md text-xs font-mono text-amber-300 transition"
+            >
+              Phòng: {roomCode}
+            </button>
+          )}
+        </div>
+        <p
+          className={`mt-1 text-sm md:text-base font-medium ${
+            winner === "me"
+              ? "text-emerald-400"
+              : winner === "opponent"
+                ? "text-rose-400"
+                : "text-slate-300"
+          }`}
+        >
+          {statusMessage}
+        </p>
+      </div>
+
+      {/* GIAI ĐOẠN 1: LOBBY TẠO / VÀO PHÒNG */}
+      {phase === "lobby" && (
+        <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl w-full max-w-sm flex flex-col gap-4">
+          <button
+            onClick={handleCreateRoom}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition"
+          >
+            Tạo phòng mới
+          </button>
+
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex-1 h-px bg-slate-800" />
+            <span>HOẶC</span>
+            <div className="flex-1 h-px bg-slate-800" />
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={roomInput}
+              onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+              placeholder="Nhập mã phòng..."
+              className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:border-sky-500"
+            />
+            <button
+              onClick={handleJoinRoom}
+              className="px-4 bg-sky-600 hover:bg-sky-500 text-white font-medium rounded-lg text-sm transition"
+            >
+              Vào
+            </button>
+          </div>
+
+          <Link
+            href="/"
+            className="text-center text-xs text-slate-400 hover:text-slate-200 mt-2 underline"
+          >
+            ← Quay lại chơi với Bot
+          </Link>
+        </div>
+      )}
+
+      {/* GIAI ĐOẠN 2: XẾP TÀU */}
+      {phase === "setup" && (
+        <div className="flex flex-col md:flex-row gap-6 items-start">
+          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl w-64 flex flex-col gap-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+              Hạm đội ({myShips.length}/{FLEET.length})
+            </h2>
+
+            {FLEET.map((ship) => {
+              const placed = isPlaced(ship.id);
+              const active = selectedShip?.id === ship.id;
+              return (
+                <button
+                  key={ship.id}
+                  disabled={placed || myReady}
+                  onClick={() => setSelectedShip(ship)}
+                  className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm transition ${
+                    placed
+                      ? "bg-slate-800/40 text-slate-600 line-through cursor-not-allowed"
+                      : active
+                        ? "bg-sky-600 text-white font-medium"
+                        : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  }`}
+                >
+                  <span>{ship.name}</span>
+                  <span className="text-xs opacity-80">{ship.size} ô</span>
+                </button>
+              );
+            })}
+
+            <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
+              <button
+                disabled={myReady}
+                onClick={() =>
+                  setOrientation((o) =>
+                    o === "horizontal" ? "vertical" : "horizontal",
+                  )
+                }
+                className="flex-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm font-medium transition"
+              >
+                Xoay: {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
+              </button>
+              <button
+                disabled={myReady}
+                onClick={handleResetGame}
+                className="px-3 bg-rose-900/60 hover:bg-rose-800 disabled:opacity-50 text-rose-200 py-2 rounded-lg text-sm transition"
+              >
+                Reset
+              </button>
+            </div>
+
+            <button
+              disabled={myReady}
+              onClick={handleRandomize}
+              className="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm text-sky-300 transition"
+            >
+              Xếp ngẫu nhiên
+            </button>
+
+            {myShips.length === FLEET.length && !myReady && (
+              <button
+                onClick={handleReady}
+                className="w-full mt-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg shadow-emerald-950 transition"
+              >
+                Sẵn sàng chiến đấu!
+              </button>
+            )}
+          </div>
+
+          {renderBoard(myBoard, false, handleSetupCellClick)}
+        </div>
+      )}
+
+      {/* GIAI ĐOẠN 3: CHIẾN ĐẤU & KẾT THÚC */}
+      {(phase === "playing" || phase === "gameover") && (
+        <div className="flex flex-col items-center gap-6">
+          <div className="flex flex-col lg:flex-row gap-6 items-center">
+            {renderBoard(myBoard, false)}
+            {renderBoard(enemyBoard, true, handleShoot)}
+          </div>
+
+          <div className="flex gap-3">
+            <button
+              onClick={handleResetGame}
+              className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-sm font-medium transition"
+            >
+              Chơi ván mới
+            </button>
+            <Link
+              href="/"
+              className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-sm text-slate-300 transition"
+            >
+              Về chơi với Bot
+            </Link>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
