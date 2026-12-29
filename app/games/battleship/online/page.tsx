@@ -626,9 +626,22 @@ export default function OnlinePage() {
                   <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
                     Xoay tàu
                   </span>
-                  <span className="block truncate text-xs text-sky-300">
+                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-sky-300">
                     {orientation === "horizontal" ? "Ngang" : "Dọc"}
-                    <span className="text-slate-400"> (chuột phải)</span>
+                    <svg
+                      role="img"
+                      aria-label="Chuột phải"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      className="h-4 w-4 shrink-0 text-slate-400"
+                    >
+                      <rect x="5" y="2" width="14" height="20" rx="7" />
+                      <path d="M12 2v8M5 10h14" />
+                      <path d="M12 2a7 7 0 0 1 7 7v1h-7z" fill="currentColor" />
+                    </svg>
                   </span>
                 </span>
               </button>
