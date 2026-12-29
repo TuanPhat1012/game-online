@@ -557,8 +557,8 @@ export default function OnlinePage() {
             </button>
           </div>
           <Link
-            href="/"
-            className="text-center text-xs text-slate-400 hover:text-slate-200 mt-2 underline"
+            href="/games/battleship"
+            className="text-center text-xs text-slate-400 hover:text-slate-200 mt-2 "
           >
             ← Quay lại chơi với Bot
           </Link>
@@ -662,7 +662,7 @@ export default function OnlinePage() {
               Chơi ván mới
             </button>
             <Link
-              href="/"
+              href="/games/battleship"
               className="px-6 py-2.5 bg-white/90 hover:bg-sky-50 border border-sky-300 text-sky-800 rounded-lg text-sm font-medium shadow-sm transition"
             >
               Về chơi với Bot
