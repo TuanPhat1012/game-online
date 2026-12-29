@@ -386,11 +386,11 @@ export default function OnlinePage() {
 
         {/* Lưới ô liền mạch */}
         <div className="flex">
-          <div className="flex flex-col">
+          <div className="flex flex-col border-y-2 border-transparent">
             {board.map((_, rIdx) => (
               <div
                 key={rIdx}
-                className={`${labelRowSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+                className={`${labelRowSize} flex-1 flex items-center justify-center text-xs font-bold text-slate-700`}
               >
                 {rIdx + 1}
               </div>
@@ -406,9 +406,9 @@ export default function OnlinePage() {
                   let content: React.ReactNode = null;
 
                   if (cell.state === "sunk") {
-                    cellClass = `bg-rose-600/85 ${gridBorder}`;
+                    cellClass = `bg-rose-100/50 ${gridBorder}`;
                     content = (
-                      <span className="text-white font-black text-base md:text-xl leading-none">
+                      <span className="text-red-600 font-black text-lg md:text-2xl leading-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]">
                         ✕
                       </span>
                     );
@@ -434,6 +434,8 @@ export default function OnlinePage() {
                   }
 
                   const visibleShips = !isEnemy ? myShips : [];
+                  // Chỉ hiện tàu địch đã bị đánh chìm
+
                   const shipStartingHere = visibleShips.find(
                     (s) =>
                       s.coordinates[0].row === rIdx &&
@@ -597,16 +599,48 @@ export default function OnlinePage() {
 
             <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
               <button
+                type="button"
                 disabled={myReady}
                 onClick={() => {
-                  playRotateSound(); // 👈 ĐẶT TẠI ĐÂY
+                  playRotateSound();
                   setOrientation((o) =>
                     o === "horizontal" ? "vertical" : "horizontal",
                   );
                 }}
-                className="flex-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 py-2 rounded-lg text-sm font-medium transition"
+                className="group flex-1 flex items-center gap-3 rounded-xl border border-slate-700 border-b-4 bg-slate-800 px-3 py-2 text-left transition-all
+      enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80
+      enabled:active:translate-y-0.5 enabled:active:border-b-2
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400
+      disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Xoay: {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
+                {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
+                  <span
+                    aria-hidden="true"
+                    className={`flex gap-0.5 transition-transform duration-300 motion-reduce:transition-none ${
+                      orientation === "vertical" ? "rotate-90" : ""
+                    }`}
+                  >
+                    <span className="h-2 w-2 rounded-l-full bg-sky-400" />
+                    <span className="h-2 w-2 bg-sky-400" />
+                    <span className="h-2 w-2 rounded-r-full bg-sky-400" />
+                  </span>
+                </span>
+
+                <span className="flex-1 leading-tight">
+                  <span className="block text-sm font-semibold text-slate-100">
+                    Xoay tàu
+                  </span>
+                  <span className="block text-xs text-sky-300">
+                    {orientation === "horizontal"
+                      ? "Đang đặt ngang"
+                      : "Đang đặt dọc"}
+                  </span>
+                </span>
+
+                <kbd className="hidden sm:block rounded-md border border-slate-600 bg-slate-900 px-2 py-1 font-sans text-[11px] text-slate-400 group-enabled:group-hover:text-slate-200">
+                  Chuột phải
+                </kbd>
               </button>
               <button
                 disabled={myReady}
@@ -642,6 +676,25 @@ export default function OnlinePage() {
       {/* GIAI ĐOẠN 3: CHIẾN ĐẤU & KẾT THÚC */}
       {(phase === "playing" || phase === "gameover") && (
         <div className="flex flex-col items-center gap-6 w-full max-w-6xl">
+          {phase === "gameover" && (
+            <div
+              className={`w-full max-w-md px-8 py-4 rounded-2xl text-center border-2 shadow-xl ${
+                winner === "me"
+                  ? "bg-emerald-50 border-emerald-500 text-emerald-700"
+                  : "bg-rose-50 border-rose-500 text-rose-700"
+              }`}
+            >
+              <div className="text-4xl font-black tracking-widest uppercase">
+                {winner === "me" ? "WIN" : "LOSE"}
+              </div>
+              <p className="mt-1 text-sm font-semibold">
+                {winner === "me"
+                  ? "Bạn đã đánh chìm toàn bộ hạm đội địch!"
+                  : "Toàn bộ hạm đội của bạn đã bị đánh chìm."}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start justify-center w-full">
             {/* Bàn cờ nhỏ của bạn ở góc trái */}
             <div className="shrink-0">

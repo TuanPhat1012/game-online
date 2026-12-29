@@ -337,21 +337,19 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Lưới ô liền mạch (gap-0) nền trắng mờ */}
+        {/* Lưới ô liền mạch */}
         <div className="flex">
-          {/* Nhãn hàng 1 - 10 */}
-          <div className="flex flex-col">
+          <div className="flex flex-col border-y-2 border-transparent">
             {board.map((_, rIdx) => (
               <div
                 key={rIdx}
-                className={`${labelRowSize} flex items-center justify-center text-xs font-bold text-slate-700`}
+                className={`${labelRowSize} flex-1 flex items-center justify-center text-xs font-bold text-slate-700`}
               >
                 {rIdx + 1}
               </div>
             ))}
           </div>
 
-          {/* Bàn cờ chính */}
           <div className={`bg-white/80 backdrop-blur-sm ${outerBorder}`}>
             {board.map((row, rIdx) => (
               <div key={rIdx} className="flex">
@@ -359,11 +357,10 @@ export default function Home() {
                   const inPreview = !isEnemy && isCellInPreview(rIdx, cIdx);
                   let cellClass = `bg-white/60 ${gridBorder}`;
                   let content: React.ReactNode = null;
-
                   if (cell.state === "sunk") {
-                    cellClass = `bg-rose-600/85 ${gridBorder}`;
+                    cellClass = `bg-rose-100/50 ${gridBorder}`;
                     content = (
-                      <span className="text-white font-black text-base md:text-xl leading-none">
+                      <span className="text-red-600 font-black text-lg md:text-2xl leading-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)]">
                         ✕
                       </span>
                     );
@@ -396,12 +393,10 @@ export default function Home() {
                       " hover:bg-sky-200/70 hover:border-sky-500 cursor-crosshair";
                   }
 
-                  const visibleShips =
-                    !isEnemy || phase === "gameover"
-                      ? isEnemy
-                        ? botShips
-                        : playerShips
-                      : [];
+                  const visibleShips = !isEnemy
+                    ? playerShips
+                    : botShips.filter((s) => s.isSunk || phase === "gameover");
+
                   const shipStartingHere = visibleShips.find(
                     (s) =>
                       s.coordinates[0].row === rIdx &&
@@ -536,7 +531,8 @@ export default function Home() {
                 }}
                 className="flex-1 bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 py-2 rounded-lg text-sm font-medium transition"
               >
-                Xoay: {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
+                Chuột phải Xoay:{" "}
+                {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
               </button>
               <button
                 onClick={handleReset}
@@ -570,6 +566,25 @@ export default function Home() {
       {/* GIAI ĐOẠN 2 & 3: CHIẾN ĐẤU & KẾT THÚC */}
       {phase !== "setup" && (
         <div className="flex flex-col items-center gap-6 w-full max-w-6xl">
+          {phase === "gameover" && (
+            <div
+              className={`w-full max-w-md px-8 py-4 rounded-2xl text-center border-2 shadow-xl ${
+                winner === "player"
+                  ? "bg-emerald-50 border-emerald-500 text-emerald-700"
+                  : "bg-rose-50 border-rose-500 text-rose-700"
+              }`}
+            >
+              <div className="text-4xl font-black tracking-widest uppercase">
+                {winner === "player" ? "WIN" : "LOSE"}
+              </div>
+              <p className="mt-1 text-sm font-semibold">
+                {winner === "player"
+                  ? "Bạn đã đánh chìm toàn bộ hạm đội địch!"
+                  : "Toàn bộ hạm đội của bạn đã bị đánh chìm."}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start justify-center w-full">
             {/* Bàn cờ nhỏ của mình ở góc trái */}
             <div className="shrink-0">

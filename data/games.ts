@@ -24,7 +24,7 @@ export const GAMES: GameItem[] = [
   {
     id: "coming-soon-1",
     title: "Game tiếp theo",
-    description: "Vị trí chờ cho trò chơi thứ 2 của bạn.",
+    description: "Chưa ra mắt",
     href: "#",
     badge: "Sắp ra mắt",
     accent: "from-slate-400 to-slate-600",
