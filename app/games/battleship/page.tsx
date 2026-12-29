@@ -521,27 +521,63 @@ export default function Home() {
               );
             })}
 
-            <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
+            <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
               <button
+                type="button"
                 onClick={() => {
-                  playRotateSound(); //
+                  playRotateSound();
                   setOrientation((o) =>
                     o === "horizontal" ? "vertical" : "horizontal",
                   );
                 }}
-                className="flex-1 bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 py-2 rounded-lg text-sm font-medium transition"
+                className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-b-4 border-slate-700 bg-slate-800 px-3 py-2 text-left transition-all enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Chuột phải Xoay:{" "}
-                {orientation === "horizontal" ? "Ngang ↔" : "Dọc ↕"}
+                {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
+                  <span
+                    aria-hidden="true"
+                    className={`flex gap-0.5 transition-transform duration-300 motion-reduce:transition-none ${
+                      orientation === "vertical" ? "rotate-90" : ""
+                    }`}
+                  >
+                    <span className="h-2 w-2 rounded-l-full bg-sky-400" />
+                    <span className="h-2 w-2 bg-sky-400" />
+                    <span className="h-2 w-2 rounded-r-full bg-sky-400" />
+                  </span>
+                </span>
+
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
+                    Xoay tàu
+                  </span>
+                  <span className="block truncate text-xs text-sky-300">
+                    {orientation === "horizontal" ? "Ngang" : "Dọc"}
+                    <span className="text-slate-400"> (chuột phải)</span>
+                  </span>
+                </span>
               </button>
+
               <button
+                type="button"
                 onClick={handleReset}
-                className="px-3 bg-rose-900/60 hover:bg-rose-800 text-rose-200 py-2 rounded-lg text-sm transition"
+                className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Reset
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-5 w-5"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <span className="text-xs font-medium">Đặt lại</span>
               </button>
             </div>
-
             <button
               onClick={handleRandomizePlayer}
               className="w-full bg-slate-800 hover:bg-slate-700 py-2 rounded-lg text-sm text-sky-300 transition"

@@ -597,21 +597,16 @@ export default function OnlinePage() {
               );
             })}
 
-            <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
+            <div className="mt-2 flex items-stretch gap-2 border-t border-slate-800 pt-3">
               <button
                 type="button"
-                disabled={myReady}
                 onClick={() => {
                   playRotateSound();
                   setOrientation((o) =>
                     o === "horizontal" ? "vertical" : "horizontal",
                   );
                 }}
-                className="group flex-1 flex items-center gap-3 rounded-xl border border-slate-700 border-b-4 bg-slate-800 px-3 py-2 text-left transition-all
-      enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80
-      enabled:active:translate-y-0.5 enabled:active:border-b-2
-      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400
-      disabled:cursor-not-allowed disabled:opacity-40"
+                className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-b-4 border-slate-700 bg-slate-800 px-3 py-2 text-left transition-all enabled:hover:border-sky-500 enabled:hover:bg-slate-700/80 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {/* Icon tàu 3 ô, xoay theo hướng đang chọn */}
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900">
@@ -627,30 +622,38 @@ export default function OnlinePage() {
                   </span>
                 </span>
 
-                <span className="flex-1 leading-tight">
-                  <span className="block text-sm font-semibold text-slate-100">
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block whitespace-nowrap text-sm font-semibold text-slate-100">
                     Xoay tàu
                   </span>
-                  <span className="block text-xs text-sky-300">
-                    {orientation === "horizontal"
-                      ? "Đang đặt ngang"
-                      : "Đang đặt dọc"}
+                  <span className="block truncate text-xs text-sky-300">
+                    {orientation === "horizontal" ? "Ngang" : "Dọc"}
+                    <span className="text-slate-400"> (chuột phải)</span>
                   </span>
                 </span>
-
-                <kbd className="hidden sm:block rounded-md border border-slate-600 bg-slate-900 px-2 py-1 font-sans text-[11px] text-slate-400 group-enabled:group-hover:text-slate-200">
-                  Chuột phải
-                </kbd>
               </button>
+
               <button
-                disabled={myReady}
+                type="button"
                 onClick={handleResetGame}
-                className="px-3 bg-rose-900/60 hover:bg-rose-800 disabled:opacity-50 text-rose-200 py-2 rounded-lg text-sm transition"
+                className="flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-b-4 border-slate-700 bg-slate-800 py-2 text-slate-400 transition-all enabled:hover:border-rose-500 enabled:hover:bg-rose-950/60 enabled:hover:text-rose-200 enabled:active:translate-y-0.5 enabled:active:border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Reset
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-5 w-5"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <span className="text-xs font-medium">Đặt lại</span>
               </button>
             </div>
-
             <button
               disabled={myReady}
               onClick={handleRandomize}
