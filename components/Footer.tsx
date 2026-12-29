@@ -22,23 +22,6 @@ export function Footer() {
             </h4>
             <ul className="space-y-2 text-sm">
               <li>Đinh Tuấn Phát</li>
-              <li>
-                <p>
-                  {" "}
-                  GitHub:{" "}
-                  <a
-                    href="https://github.com/TuanPhat1012"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sky-700 hover:underline transition"
-                  >
-                    @TuanPhat1012
-                  </a>
-                </p>
-              </li>
-              <li className="text-xs text-slate-500 pt-1">
-                Xây dựng bằng Next.js, TypeScript, Tailwind CSS &amp; Supabase
-              </li>
             </ul>
           </div>
         </div>

@@ -72,9 +72,14 @@ export function SideMenu() {
               />
               <span className="min-w-0">
                 <span className="block truncate font-bold text-slate-800">
-                  {profile.name} <span className="font-medium text-slate-500">#{profile.tag}</span>
+                  {profile.name}{" "}
+                  <span className="font-medium text-slate-500">
+                    #{profile.tag}
+                  </span>
                 </span>
-                <span className="block text-xs text-sky-700">Hồ sơ người chơi · Chỉnh sửa</span>
+                <span className="block text-xs text-sky-700">
+                  Hồ sơ người chơi · Chỉnh sửa
+                </span>
               </span>
             </button>
             <h4 className="font-bold text-sky-800 text-base">Kho Game Mini</h4>
@@ -84,13 +89,6 @@ export function SideMenu() {
               bè.
             </p>
             <div className="p-3 rounded-xl bg-sky-50 border border-sky-100 text-xs space-y-1 text-slate-600">
-              <p>
-                <strong>Phiên bản:</strong> 1.0
-              </p>
-              <p>
-                <strong>Công nghệ:</strong> Next.js, TypeScript, Tailwind CSS,
-                Supabase
-              </p>
               <p>
                 <strong>Tác giả:</strong> Đinh Tuấn Phát (@TuanPhat1012)
               </p>
