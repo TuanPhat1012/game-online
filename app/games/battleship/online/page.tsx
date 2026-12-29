@@ -426,8 +426,8 @@ export default function OnlinePage() {
                     cellClass = `bg-sky-200/85 ${gridBorder}`;
                   } else if (inPreview) {
                     cellClass = isPreviewValid
-                      ? "bg-emerald-400/50 border-emerald-500"
-                      : "bg-rose-400/50 border-rose-500";
+                      ? `bg-transparent ${gridBorder}`
+                      : "bg-rose-400/35 border-rose-500";
                   } else if (isEnemy && phase === "playing" && isMyTurn) {
                     cellClass +=
                       " hover:bg-sky-200/70 hover:border-sky-500 cursor-crosshair";
@@ -441,7 +441,12 @@ export default function OnlinePage() {
                       s.coordinates[0].row === rIdx &&
                       s.coordinates[0].col === cIdx,
                   );
-
+                  const isPreviewStart =
+                    !isEnemy &&
+                    phase === "setup" &&
+                    selectedShip &&
+                    hoveredCell?.row === rIdx &&
+                    hoveredCell?.col === cIdx;
                   return (
                     <button
                       key={`${rIdx}-${cIdx}`}
@@ -483,6 +488,32 @@ export default function OnlinePage() {
                             </div>
                           );
                         })()}
+                      {isPreviewStart && selectedShip && (
+                        <div
+                          className={`absolute top-0 left-0 pointer-events-none z-10 flex items-center justify-center transition-opacity ${
+                            isPreviewValid
+                              ? "opacity-75"
+                              : "opacity-45 grayscale"
+                          }`}
+                          style={{
+                            width:
+                              orientation === "horizontal"
+                                ? `${selectedShip.size * 100}%`
+                                : "100%",
+                            height:
+                              orientation === "vertical"
+                                ? `${selectedShip.size * 100}%`
+                                : "100%",
+                          }}
+                        >
+                          <ShipSprite
+                            size={selectedShip.size}
+                            shipId={selectedShip.id}
+                            orientation={orientation}
+                            isSunk={false}
+                          />
+                        </div>
+                      )}
 
                       <span className="relative z-20 flex items-center justify-center w-full h-full">
                         {content}
